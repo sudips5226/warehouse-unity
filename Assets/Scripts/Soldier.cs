@@ -1,0 +1,442 @@
+using UnityEngine;
+
+/// One soldier: moves with a CharacterController, plays the Mixamo moves through the Animator,
+/// holds the rifle with both hands (IK), shoots, gets hit, dies and comes back.
+/// The player's touch controls or a bot fill in the "wants" fields every frame.
+[RequireComponent(typeof(CharacterController))]
+public class Soldier : MonoBehaviour
+{
+    // ---- set up by the scene builder ----
+    public Animator anim;
+    public Transform gun;           // rifle, origin at the right-hand grip, pointing along +z
+    public Transform muzzle;
+    public Transform foregrip;      // where the left hand holds the rifle
+    public Renderer[] bodyRenderers;
+
+    // ---- who ----
+    public int team;
+    public string callsign = "BOT";
+    public bool isPlayer;
+
+    // ---- wants, filled in by the player or a bot ----
+    [HideInInspector] public Vector2 moveInput;   // stick: x right, y forward (relative to aimYaw), length 0..1
+    [HideInInspector] public float aimYaw;        // degrees, world
+    [HideInInspector] public float aimPitch;      // degrees, up is positive
+    [HideInInspector] public bool wantSprint, wantFire, wantAim, wantJump;
+    [HideInInspector] public Vector3 aimPoint;    // what the shots fly to
+    [HideInInspector] public bool hasAimPoint;
+
+    // ---- state ----
+    public float health = 100f;
+    public bool Dead { get; private set; }
+    public bool Crouched { get; private set; }
+    public bool Prone { get; private set; }
+    public int ammo = 30;
+    public bool Reloading => reloadLeft > 0f;
+    public int kills, deaths;
+    public float lastHitTime = -10f;
+    public Vector3 lastHitFrom;
+
+    // speeds that match the Mixamo moves, so feet don't slide (measured from the clips)
+    public const float WalkSpeed = 1.77f, RunSpeed = 4.42f, SprintSpeed = 6.63f;
+    public const float CrouchSpeed = 1.88f, ProneForward = 0.22f, ProneBack = 0.41f;
+    const float Gravity = 20f, JumpSpeed = 5.2f;
+    public const int MagSize = 30;
+    const float ShotInterval = 0.09f, ReloadTime = 2.2f;
+
+    CharacterController cc;
+    float vy;
+    Vector3 velocity;            // world, horizontal
+    float bodyYaw;
+    float lastShot = -10f, combatUntil;
+    float reloadLeft, throwLeft, proneSwitch;
+    float respawnAt;
+    Vector3 spawnPos;
+    float spawnYaw;
+    float ikWeight = 1f;          // both hands on the rifle
+    float lowered;                // 0 = rifle up, 1 = rifle carried low (running out of a fight)
+    Vector3 shoulderLocal = new Vector3(0.18f, 1.42f, 0.05f);   // right shoulder, in this soldier's space
+    Matrix4x4 gunInHand = Matrix4x4.identity;
+    bool haveGunInHand;
+    Pose gunPose;                 // rifle pose from the IK pass, in this soldier's space
+    Transform rHand, rUpperArm, head;
+    float kick;
+
+    static readonly int MoveX = Animator.StringToHash("MoveX"), MoveZ = Animator.StringToHash("MoveZ");
+    static readonly int CrouchP = Animator.StringToHash("Crouch"), ProneP = Animator.StringToHash("Prone");
+    static readonly int GroundedP = Animator.StringToHash("Grounded"), DeadP = Animator.StringToHash("Dead");
+    static readonly int DeathIndexP = Animator.StringToHash("DeathIndex"), ReloadP = Animator.StringToHash("Reload");
+    static readonly int ThrowP = Animator.StringToHash("Throw"), HitP = Animator.StringToHash("Hit");
+
+    public bool InCombat => Time.time < combatUntil;
+    public Vector3 Eye => transform.position + Vector3.up * EyeHeight;
+    public float EyeHeight => Prone ? 0.45f : Crouched ? 1.15f : 1.6f;
+    public Vector3 Velocity => velocity;
+
+    void Awake() => Init();
+
+    void Init()
+    {
+        cc = GetComponent<CharacterController>();
+        spawnPos = transform.position;
+        spawnYaw = transform.eulerAngles.y;
+        bodyYaw = aimYaw = spawnYaw;
+        rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
+        rUpperArm = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+        head = anim.GetBoneTransform(HumanBodyBones.Head);
+        var relay = anim.gameObject.GetComponent<SoldierIK>();
+        if (relay == null) relay = anim.gameObject.AddComponent<SoldierIK>();
+        relay.owner = this;
+        anim.applyRootMotion = false;
+        anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+    }
+
+    public void SetSpawn(Vector3 pos, float yaw)
+    {
+        spawnPos = pos;
+        spawnYaw = yaw;
+    }
+
+    // ------------------------------------------------------------------ movement
+
+    void Update()
+    {
+        float dt = Time.deltaTime;
+        if (Dead)
+        {
+            if (Time.time > respawnAt) Respawn();
+            return;
+        }
+        if (wantFire || wantAim) combatUntil = Time.time + 1.2f;
+
+        // where to go: the stick is relative to where the soldier aims
+        Vector3 fwd = Quaternion.Euler(0, aimYaw, 0) * Vector3.forward;
+        Vector3 right = Quaternion.Euler(0, aimYaw, 0) * Vector3.right;
+        Vector3 wish = fwd * moveInput.y + right * moveInput.x;
+        float stick = Mathf.Clamp01(moveInput.magnitude);
+        if (wish.sqrMagnitude > 1e-4f) wish.Normalize();
+
+        bool sprinting = wantSprint && !Crouched && !Prone && !InCombat && !Reloading && stick > 0.5f && moveInput.y > 0.6f * stick;
+        float top;
+        if (Prone) top = moveInput.y >= 0 ? ProneForward : ProneBack;
+        else if (Crouched) top = CrouchSpeed;
+        else if (sprinting) top = SprintSpeed;
+        else top = stick < 0.55f ? WalkSpeed : RunSpeed;
+        if (wantAim && !Prone) top = Mathf.Min(top, Crouched ? CrouchSpeed : WalkSpeed);
+        if (Prone && Mathf.Abs(moveInput.y) < 0.2f) wish = Vector3.zero;   // no crawling sideways
+        if (Prone) wish = fwd * Mathf.Sign(moveInput.y) * (wish == Vector3.zero ? 0 : 1);
+        if (Time.time < proneSwitch) wish = Vector3.zero;                 // getting down or up
+
+        Vector3 target = wish * top * Mathf.Clamp01(stick * 1.6f);
+        float accel = cc.isGrounded ? 14f : 3f;
+        velocity = Vector3.MoveTowards(velocity, target, accel * dt);
+
+        // facing: in a fight the body faces the aim; otherwise it turns to run the way it's going
+        float wantYaw = bodyYaw;
+        if (InCombat || Prone || wantAim) wantYaw = aimYaw;
+        else if (velocity.sqrMagnitude > 0.3f) wantYaw = Mathf.Atan2(velocity.x, velocity.z) * Mathf.Rad2Deg;
+        float turnRate = Prone ? 90f : 720f;
+        bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, wantYaw, turnRate * dt);
+        transform.rotation = Quaternion.Euler(0, bodyYaw, 0);
+
+        // jumping and falling
+        if (cc.isGrounded)
+        {
+            vy = -2f;
+            if (wantJump && !Prone)
+            {
+                if (Crouched) SetCrouch(false);
+                else vy = JumpSpeed;
+            }
+        }
+        else vy -= Gravity * dt;
+        wantJump = false;
+        cc.Move((velocity + Vector3.up * vy) * dt);
+
+        // shooting and reloading
+        if (reloadLeft > 0f)
+        {
+            reloadLeft -= dt;
+            if (reloadLeft <= 0f) ammo = MagSize;
+        }
+        if (throwLeft > 0f) throwLeft -= dt;
+        if (wantFire && !Reloading && throwLeft <= 0f && Time.time - lastShot >= ShotInterval && Time.time > proneSwitch)
+        {
+            if (ammo > 0) Shoot();
+            else Reload();
+        }
+        kick = Mathf.MoveTowards(kick, 0f, dt * 3f);
+
+        // hands: both on the rifle except while reloading or throwing
+        float wantIk = (Reloading || throwLeft > 0f) ? 0f : 1f;
+        ikWeight = Mathf.MoveTowards(ikWeight, wantIk, dt * (wantIk > ikWeight ? 3f : 6f));
+        float wantLow = (!InCombat && !wantAim && velocity.magnitude > 2.5f && !Prone) ? 1f : 0f;
+        lowered = Mathf.MoveTowards(lowered, wantLow, dt * 3f);
+
+        // animation: the move in the soldier's own frame, in metres a second (the blend trees use the clip speeds)
+        Vector3 local = Quaternion.Euler(0, -bodyYaw, 0) * velocity;
+        anim.SetFloat(MoveX, local.x, 0.08f, dt);
+        anim.SetFloat(MoveZ, local.z, 0.08f, dt);
+        anim.SetBool(CrouchP, Crouched);
+        anim.SetBool(ProneP, Prone);
+        anim.SetBool(GroundedP, cc.isGrounded || vy > -3f && vy < 0f);
+    }
+
+    public void SetCrouch(bool on)
+    {
+        if (Dead) return;
+        if (Prone && on) { SetProne(false); return; }
+        Crouched = on;
+        ResizeCapsule();
+    }
+
+    public void SetProne(bool on)
+    {
+        if (Dead || on == Prone) return;
+        Prone = on;
+        Crouched = !on && Crouched;
+        if (!on) Crouched = true;          // getting up goes through a crouch first
+        proneSwitch = Time.time + (on ? 1.1f : 1.3f);
+        ResizeCapsule();
+    }
+
+    void ResizeCapsule()
+    {
+        float h = Prone ? 0.6f : Crouched ? 1.25f : 1.8f;
+        cc.height = h;
+        cc.radius = 0.3f;
+        cc.center = new Vector3(0, h / 2f, 0);
+    }
+
+    // ------------------------------------------------------------------ guns
+
+    void Shoot()
+    {
+        lastShot = Time.time;
+        combatUntil = Time.time + 1.2f;
+        ammo--;
+        kick = Mathf.Min(1f, kick + 0.35f);
+        Vector3 from = muzzle.position;
+        Vector3 to = hasAimPoint ? aimPoint : from + gun.forward * 100f;
+        Vector3 dir = (to - from).normalized;
+        float spread = (wantAim ? 0.25f : 1.4f) + velocity.magnitude * 0.35f;
+        if (Crouched || Prone) spread *= 0.7f;
+        dir = Quaternion.Euler(Random.Range(-spread, spread), Random.Range(-spread, spread), 0) * dir;
+        Vector3 end = from + dir * 120f;
+        if (Physics.Raycast(from, dir, out var hit, 120f, ~0, QueryTriggerInteraction.Ignore))
+        {
+            end = hit.point;
+            var other = hit.collider.GetComponentInParent<Soldier>();
+            if (other != null && other != this)
+            {
+                bool headshot = hit.point.y > other.transform.position.y + other.cc.height * 0.86f;
+                float dmg = headshot ? 40f : 20f;
+                float dist = Vector3.Distance(from, hit.point);
+                if (dist > 45f) dmg *= Mathf.Lerp(1f, 0.7f, (dist - 45f) / 45f);
+                other.TakeHit(dmg, this, headshot);
+                Fx.I.Blood(hit.point, hit.normal);
+            }
+            else Fx.I.Impact(hit.point, hit.normal);
+        }
+        Fx.I.Shot(this, muzzle, end);
+    }
+
+    public void Reload()
+    {
+        if (Reloading || ammo >= MagSize || Dead) return;
+        reloadLeft = ReloadTime;
+        anim.SetTrigger(ReloadP);
+        Fx.I.Play(Fx.I.magOut, transform.position, 0.6f);
+    }
+
+    public void ThrowGrenade()
+    {
+        if (throwLeft > 0f || Dead || Reloading) return;
+        throwLeft = 1.4f;
+        anim.SetTrigger(ThrowP);
+        Vector3 dir = Quaternion.Euler(-Mathf.Clamp(aimPitch + 18f, -10f, 60f), aimYaw, 0) * Vector3.forward;
+        StartCoroutine(Fx.I.ThrowLater(this, 0.55f, dir));
+    }
+
+    public void TakeHit(float dmg, Soldier from, bool headshot)
+    {
+        if (Dead) return;
+        health -= dmg;
+        lastHitTime = Time.time;
+        lastHitFrom = from != null ? from.transform.position : transform.position;
+        combatUntil = Time.time + 2f;
+        anim.SetTrigger(HitP);
+        if (health <= 0f) Die(from, headshot);
+        else if (isPlayer) Fx.I.Play(Fx.I.hurt, transform.position, 0.5f);
+    }
+
+    void Die(Soldier killer, bool headshot)
+    {
+        Dead = true;
+        health = 0;
+        deaths++;
+        if (killer != null && killer != this) killer.kills++;
+        Vector3 toKiller = killer != null ? (killer.transform.position - transform.position) : -transform.forward;
+        float side = Vector3.SignedAngle(transform.forward, toKiller, Vector3.up);
+        int index = Mathf.Abs(side) < 60f ? 0 : Mathf.Abs(side) > 120f ? 1 : 2;   // front, back, side
+        if (Prone || Crouched) index = 3;
+        anim.SetInteger(DeathIndexP, index);
+        anim.SetBool(DeadP, true);
+        cc.enabled = false;
+        respawnAt = Time.time + 5f;
+        Game.I.OnKill(killer, this, headshot);
+    }
+
+    void Respawn()
+    {
+        Dead = false;
+        health = 100f;
+        ammo = MagSize;
+        reloadLeft = throwLeft = 0f;
+        Prone = Crouched = false;
+        velocity = Vector3.zero;
+        transform.SetPositionAndRotation(spawnPos, Quaternion.Euler(0, spawnYaw, 0));
+        bodyYaw = aimYaw = spawnYaw;
+        aimPitch = 0;
+        ResizeCapsule();
+        cc.enabled = true;
+        anim.SetBool(DeadP, false);
+        anim.Rebind();
+        anim.Update(0f);
+    }
+
+    // ------------------------------------------------------------------ hands and rifle (IK)
+
+    Vector3 AimDirLocal()
+    {
+        return Quaternion.Euler(-Mathf.Clamp(aimPitch, -60f, 60f), Mathf.DeltaAngle(bodyYaw, aimYaw), 0) * Vector3.forward;
+    }
+
+    /// Called from the Animator's IK pass (SoldierIK sits next to the Animator).
+    public void OnIK(int layer)
+    {
+        if (layer != 0) return;
+        Transform root = transform;
+        if (Dead)
+        {
+            anim.SetLookAtWeight(0);
+            anim.SetIKPositionWeight(AvatarIKGoal.LeftHand, 0);
+            anim.SetIKPositionWeight(AvatarIKGoal.RightHand, 0);
+            return;
+        }
+
+        // the body leans to look where the rifle points (spine, chest and head)
+        Vector3 dirL = AimDirLocal();
+        Vector3 eyeW = root.TransformPoint(shoulderLocal + new Vector3(-0.18f, 0.2f, 0));
+        anim.SetLookAtPosition(eyeW + root.TransformDirection(dirL) * 20f);
+        anim.SetLookAtWeight(1f - lowered * 0.7f, 0.55f, 0.9f, 0f, 0.6f);
+
+        // rifle: stock in the right shoulder, pointing along the aim; carried low when running out of a fight
+        Vector3 up = Vector3.up;
+        Vector3 lowDir = Quaternion.Euler(38f, -32f, 0) * Vector3.forward;
+        Vector3 dir = Vector3.Slerp(dirL, lowDir, lowered).normalized;
+        Vector3 grip = shoulderLocal + new Vector3(-0.05f, -0.06f, 0) + dir * 0.27f;
+        grip += Vector3.Lerp(Vector3.zero, new Vector3(-0.12f, -0.12f, 0.1f), lowered);
+        grip -= dir * kick * 0.04f;                                // recoil pushes the rifle back
+        Quaternion rot = Quaternion.LookRotation(dir, up) * Quaternion.Euler(-kick * 4f, 0, 0);
+        gunPose = new Pose(grip, rot);
+
+        Vector3 gripW = root.TransformPoint(grip);
+        Quaternion rotW = root.rotation * rot;
+        // wrist positions: just behind the pistol grip, and under the handguard
+        Vector3 rWrist = gripW + rotW * new Vector3(0.02f, -0.03f, -0.07f);
+        Vector3 lWrist = root.TransformPoint(grip) + rotW * (foregripLocal + new Vector3(-0.03f, -0.05f, -0.04f));
+        anim.SetIKPosition(AvatarIKGoal.RightHand, rWrist);
+        anim.SetIKPosition(AvatarIKGoal.LeftHand, lWrist);
+        anim.SetIKPositionWeight(AvatarIKGoal.RightHand, ikWeight);
+        anim.SetIKPositionWeight(AvatarIKGoal.LeftHand, ikWeight);
+        // elbows down and out, the way soldiers hold a carbine
+        anim.SetIKHintPosition(AvatarIKHint.RightElbow, root.TransformPoint(shoulderLocal + new Vector3(0.25f, -0.35f, 0.05f)));
+        anim.SetIKHintPosition(AvatarIKHint.LeftElbow, root.TransformPoint(shoulderLocal + new Vector3(-0.2f, -0.4f, 0.25f)));
+        anim.SetIKHintPositionWeight(AvatarIKHint.RightElbow, ikWeight * 0.6f);
+        anim.SetIKHintPositionWeight(AvatarIKHint.LeftElbow, ikWeight * 0.6f);
+    }
+
+    Vector3 foregripLocal = new Vector3(0, 0.05f, 0.36f);
+
+    void Start()
+    {
+        if (foregrip != null) foregripLocal = gun.InverseTransformPoint(foregrip.position);
+        ResizeCapsule();
+    }
+
+    void LateUpdate()
+    {
+        if (rUpperArm != null)
+            shoulderLocal = Vector3.Lerp(shoulderLocal, transform.InverseTransformPoint(rUpperArm.position), 0.5f);
+        if (gun == null || rHand == null) return;
+
+        Matrix4x4 ikWorld = Matrix4x4.TRS(transform.TransformPoint(gunPose.position), transform.rotation * gunPose.rotation, Vector3.one);
+        if (Dead)
+        {
+            if (haveGunInHand) Apply(rHand.localToWorldMatrix * gunInHand);
+            return;
+        }
+        if (ikWeight >= 0.999f || !haveGunInHand)
+        {
+            Apply(ikWorld);
+            gunInHand = rHand.worldToLocalMatrix * ikWorld;
+            haveGunInHand = true;
+        }
+        else
+        {
+            // reloading or throwing: the rifle goes with the right hand
+            Matrix4x4 inHand = rHand.localToWorldMatrix * gunInHand;
+            Vector3 p = Vector3.Lerp(inHand.GetColumn(3), ikWorld.GetColumn(3), ikWeight);
+            Quaternion q = Quaternion.Slerp(inHand.rotation, ikWorld.rotation, ikWeight);
+            gun.SetPositionAndRotation(p, q);
+        }
+    }
+
+    void Apply(Matrix4x4 m)
+    {
+        gun.SetPositionAndRotation(m.GetColumn(3), m.rotation);
+    }
+
+#if UNITY_EDITOR
+    /// For pictures made in the Editor (TrialShots): put this soldier in a pose without playing the game.
+    /// local = the move in the soldier's own frame (m/s); lowered = rifle carried low; trigger = "Reload" or "Throw".
+    public void EditorPose(Vector3 local, bool crouch, bool prone, float lowRifle, float pitch, string trigger, float seconds)
+    {
+        Init();
+        Start();
+        Crouched = crouch;
+        Prone = prone;
+        lowered = lowRifle;
+        aimPitch = pitch;
+        aimYaw = bodyYaw = transform.eulerAngles.y;
+        ikWeight = trigger == null ? 1f : 0f;
+        anim.Rebind();
+        anim.SetBool(CrouchP, crouch);
+        anim.SetBool(ProneP, prone);
+        anim.SetBool(GroundedP, true);
+        anim.SetFloat(MoveX, local.x);
+        anim.SetFloat(MoveZ, local.z);
+        float t = 0f;
+        bool fired = false;
+        while (t < seconds)
+        {
+            if (!fired && trigger != null && t > seconds - 1.2f) { anim.SetTrigger(trigger); fired = true; }
+            anim.Update(1f / 30f);
+            LateUpdate();
+            t += 1f / 30f;
+        }
+    }
+#endif
+
+    public void SetTeamLook(Color tint)
+    {
+        foreach (var r in bodyRenderers)
+        {
+            var mpb = new MaterialPropertyBlock();
+            r.GetPropertyBlock(mpb);
+            mpb.SetColor("_BaseColor", tint);
+            r.SetPropertyBlock(mpb);
+        }
+    }
+}

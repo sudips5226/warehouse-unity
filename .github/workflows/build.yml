@@ -1,0 +1,172 @@
+name: Build
+
+# Runs on every push to main, or by hand from the Actions tab ("Run workflow").
+# 1. Linux: Unity (GameCI) generates the warehouse, the soldier and its moves, takes pictures of them
+#    (software graphics), and writes the Xcode project.
+# 2. macOS: Xcode builds the unsigned app, and it's published as a Release (install with Sideloadly).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - name: Check the secrets are saved
+        env:
+          L: ${{ secrets.UNITY_LICENSE }}
+          E: ${{ secrets.UNITY_EMAIL }}
+          P: ${{ secrets.UNITY_PASSWORD }}
+          A: ${{ secrets.ANIMS_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$L" ] || missing="$missing UNITY_LICENSE"
+          [ -n "$E" ] || missing="$missing UNITY_EMAIL"
+          [ -n "$P" ] || missing="$missing UNITY_PASSWORD"
+          [ -n "$A" ] || missing="$missing ANIMS_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::error::These repository secrets are missing:$missing (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+
+      - name: Make room on the disk (the Unity iOS image is big)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      # The Mixamo moves live in the private repo game1-anims; they're only copied in for the build.
+      - name: Get the animations (private repo game1-anims)
+        uses: actions/checkout@v4
+        with:
+          repository: sudips5226/game1-anims
+          token: ${{ secrets.ANIMS_TOKEN }}
+          path: anims-src
+
+      - name: Put the animations in the project
+        run: |
+          cp anims-src/*.fbx Assets/Art/Anims/
+          rm -rf anims-src
+          ls Assets/Art/Anims/*.fbx | wc -l
+
+      - name: Cache Unity's imported files
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-iOS-${{ hashFiles('Assets/Art/**/*.meta', 'Assets/Art/Textures/**', 'Assets/Art/Soldier/**', 'Packages/**', 'ProjectSettings/**') }}-${{ github.sha }}
+          restore-keys: |
+            Library-iOS-${{ hashFiles('Assets/Art/**/*.meta', 'Assets/Art/Textures/**', 'Assets/Art/Soldier/**', 'Packages/**', 'ProjectSettings/**') }}-
+            Library-iOS-
+
+      - name: Generate the game and build the Xcode project
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: iOS
+          unityVersion: auto
+          containerRegistryImageVersion: '4'
+          buildMethod: TrialBuild.BuildIOS
+          buildName: iOS
+          enableGpu: true
+          allowDirtyBuild: true
+
+      - name: Pack the Xcode project
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" build Shots 2>/dev/null || true
+          ls build/iOS/iOS
+          tar -C build/iOS -czf xcode.tgz iOS
+          ls -lh xcode.tgz
+
+      - name: Upload the Xcode project
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode
+          path: xcode.tgz
+          retention-days: 1
+          compression-level: 0
+
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: Shots
+          retention-days: 7
+          if-no-files-found: ignore
+
+  ios:
+    needs: unity
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xcode
+
+      - name: Unpack
+        run: tar -xzf xcode.tgz && ls iOS
+
+      - name: Use the newest stable Xcode on the runner
+        run: |
+          LATEST=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|rc|release_candidate" | sort -V | tail -1)
+          echo "Selecting $LATEST"
+          sudo xcode-select -s "$LATEST"
+          xcodebuild -version
+
+      - name: Build unsigned app
+        run: |
+          set -o pipefail
+          chmod -R u+x iOS/*.sh iOS/MapFileParser* 2>/dev/null || true
+          xcodebuild -project iOS/Unity-iPhone.xcodeproj -scheme Unity-iPhone \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || { tail -120 build.log; exit 1; }
+          APP=$(find dd/Build/Products -maxdepth 2 -name "*.app" | head -1)
+          echo "Built $APP"
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          zip -qry WarehouseUnity-unsigned.ipa Payload
+          ls -lh WarehouseUnity-unsigned.ipa
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode-log
+          path: build.log
+          retention-days: 3
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: unity-build-${{ github.run_number }}
+          name: Warehouse U (Unity build ${{ github.run_number }})
+          body: |
+            Unsigned iPhone build of the Unity trial. Download **WarehouseUnity-unsigned.ipa** below and
+            install it with Sideloadly, the same way as the Godot build.
+          files: WarehouseUnity-unsigned.ipa
+          make_latest: true
+
+      # artifacts of private repos count against the account's small storage allowance
+      - name: Delete the Xcode project artifact
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '.artifacts[] | select(.name=="xcode") | .id')
+          [ -n "$id" ] && gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true

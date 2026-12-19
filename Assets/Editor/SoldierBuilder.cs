@@ -1,0 +1,446 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+
+/// Builds the soldier prefab: the Rocketbox body (Humanoid), an M4-style rifle made from parts, and an
+/// Animator Controller that blends the Mixamo moves (8-way walk/run/sprint, crouch, prone, jump, deaths)
+/// with reloads, grenade throws and hit flinches on the upper body.
+public static class SoldierBuilder
+{
+    const string Anims = "Assets/Art/Anims/";
+    const string Out = WarehouseBuilder.Out;
+
+    public static Soldier Build()
+    {
+        var controller = BuildController();
+        var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Soldier/soldier.fbx");
+        var root = new GameObject("Soldier");
+        var cc = root.AddComponent<CharacterController>();
+        cc.height = 1.8f;
+        cc.radius = 0.3f;
+        cc.center = new Vector3(0, 0.9f, 0);
+        cc.stepOffset = 0.35f;
+        cc.slopeLimit = 50f;
+        cc.skinWidth = 0.03f;
+
+        var body = (GameObject)PrefabUtility.InstantiatePrefab(model);
+        PrefabUtility.UnpackPrefabInstance(body, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        body.name = "Body";
+        body.transform.SetParent(root.transform, false);
+        var anim = body.GetComponent<Animator>();
+        if (anim == null) anim = body.AddComponent<Animator>();
+        anim.runtimeAnimatorController = controller;
+        anim.applyRootMotion = false;
+        var importedAvatar = AssetDatabase.LoadAllAssetsAtPath("Assets/Art/Soldier/soldier.fbx").OfType<Avatar>().FirstOrDefault();
+        if (importedAvatar != null) anim.avatar = importedAvatar;
+        Debug.Log($"[Trial] soldier avatar: {(anim.avatar != null ? anim.avatar.name : "none")} human={anim.avatar != null && anim.avatar.isHuman} valid={anim.avatar != null && anim.avatar.isValid}");
+
+        // dress each body part
+        var renderers = body.GetComponentsInChildren<SkinnedMeshRenderer>();
+        foreach (var r in renderers)
+        {
+            var slots = r.sharedMaterials;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                string n = slots[i] != null ? slots[i].name.ToLowerInvariant() : "";
+                string part = new[] { "helmet", "equipment", "head", "body", "pistol" }.FirstOrDefault(p => n.Contains(p)) ?? "body";
+                Debug.Log($"[Trial] soldier slot {r.name}[{i}] '{n}' -> {part}");
+                slots[i] = BodyMat(part);
+            }
+            r.sharedMaterials = slots;
+            r.updateWhenOffscreen = false;
+            r.quality = SkinQuality.Bone4;
+        }
+
+        // rifle
+        var rifle = BuildRifle(out var muzzle, out var foregrip);
+        rifle.transform.SetParent(root.transform, false);
+
+        var s = root.AddComponent<Soldier>();
+        s.anim = anim;
+        s.gun = rifle.transform;
+        s.muzzle = muzzle;
+        s.foregrip = foregrip;
+        s.bodyRenderers = renderers.Cast<Renderer>().ToArray();
+
+        var prefab = PrefabUtility.SaveAsPrefabAsset(root, Out + "Soldier.prefab");
+        Object.DestroyImmediate(root);
+        return prefab.GetComponent<Soldier>();
+    }
+
+    static readonly Dictionary<string, Material> bodyMats = new Dictionary<string, Material>();
+
+    static Material BodyMat(string part)
+    {
+        if (bodyMats.TryGetValue(part, out var m)) return m;
+        m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "soldier_" + part };
+        if (part == "pistol")
+        {
+            m.SetColor("_BaseColor", new Color(0.06f, 0.06f, 0.065f));
+            m.SetFloat("_Smoothness", 0.35f);
+            m.SetFloat("_Metallic", 0.6f);
+        }
+        else
+        {
+            string b = "Assets/Art/Soldier/" + part;
+            m.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(b + "_albedo.jpg"));
+            m.SetColor("_BaseColor", Color.white);
+            m.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(b + "_normal.png"));
+            m.EnableKeyword("_NORMALMAP");
+            m.SetTexture("_MetallicGlossMap", AssetDatabase.LoadAssetAtPath<Texture2D>(b + "_mask.png"));
+            m.EnableKeyword("_METALLICSPECGLOSSMAP");
+            m.SetFloat("_Smoothness", 1f);
+            m.SetFloat("_Metallic", 0f);
+        }
+        AssetDatabase.CreateAsset(m, Out + "Materials/soldier_" + part + ".mat");
+        bodyMats[part] = m;
+        return m;
+    }
+
+    public static void ResetCache() => bodyMats.Clear();
+
+    // ------------------------------------------------------------------ rifle
+
+    static Material GunMat(string kind)
+    {
+        string path = Out + "Materials/gun_" + kind + ".mat";
+        var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (m != null) return m;
+        m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "gun_" + kind };
+        switch (kind)
+        {
+            case "metal": m.SetColor("_BaseColor", new Color(0.09f, 0.09f, 0.10f)); m.SetFloat("_Metallic", 0.8f); m.SetFloat("_Smoothness", 0.45f); break;
+            case "poly": m.SetColor("_BaseColor", new Color(0.055f, 0.055f, 0.06f)); m.SetFloat("_Smoothness", 0.3f); break;
+            case "tan": m.SetColor("_BaseColor", new Color(0.50f, 0.43f, 0.32f)); m.SetFloat("_Smoothness", 0.25f); break;
+            case "glass": m.SetColor("_BaseColor", new Color(0.05f, 0.12f, 0.10f)); m.SetFloat("_Metallic", 0.5f); m.SetFloat("_Smoothness", 0.95f); break;
+        }
+        AssetDatabase.CreateAsset(m, path);
+        return m;
+    }
+
+    struct Part
+    {
+        public string shape, kind;
+        public Vector3 size, pos, rot;
+        public Part(string shape, Vector3 size, Vector3 pos, string kind, Vector3 rot = default) { this.shape = shape; this.size = size; this.pos = pos; this.kind = kind; this.rot = rot; }
+    }
+
+    /// M4-style carbine from the Godot game: flat-top upper with a red-dot, rail handguard, sand furniture.
+    /// Origin = right-hand grip; it points along +z. (Godot rotations are in radians.)
+    static GameObject BuildRifle(out Transform muzzle, out Transform foregrip)
+    {
+        var p = new List<Part>
+        {
+            new Part("box", new Vector3(0.05f, 0.055f, 0.26f), new Vector3(0, 0.068f, 0.08f), "metal"),
+            new Part("box", new Vector3(0.048f, 0.05f, 0.2f), new Vector3(0, 0.018f, 0.06f), "metal"),
+            new Part("box", new Vector3(0.05f, 0.03f, 0.06f), new Vector3(0, 0.0f, 0.14f), "metal"),
+            new Part("box", new Vector3(0.03f, 0.012f, 0.04f), new Vector3(0, 0.09f, -0.03f), "metal"),
+            new Part("box", new Vector3(0.012f, 0.02f, 0.05f), new Vector3(0.028f, 0.065f, 0.1f), "metal"),
+            new Part("oct", new Vector3(0.033f, 0.27f, 0), new Vector3(0, 0.068f, 0.345f), "tan"),
+            new Part("cyl", new Vector3(0.011f, 0.24f, 0), new Vector3(0, 0.068f, 0.58f), "metal"),
+            new Part("cyl", new Vector3(0.016f, 0.06f, 0.016f), new Vector3(0, 0.068f, 0.7f), "metal"),
+            new Part("box", new Vector3(0.036f, 0.11f, 0.045f), new Vector3(0, -0.035f, 0.0f), "tan", new Vector3(-0.35f, 0, 0)),
+            new Part("box", new Vector3(0.008f, 0.01f, 0.06f), new Vector3(0, -0.02f, 0.07f), "metal"),
+            new Part("box", new Vector3(0.042f, 0.13f, 0.068f), new Vector3(0, -0.06f, 0.15f), "poly", new Vector3(0.18f, 0, 0)),
+            new Part("cyl", new Vector3(0.016f, 0.2f, 0), new Vector3(0, 0.055f, -0.1f), "metal"),
+            new Part("box", new Vector3(0.045f, 0.085f, 0.16f), new Vector3(0, 0.03f, -0.2f), "tan"),
+            new Part("box", new Vector3(0.046f, 0.1f, 0.02f), new Vector3(0, 0.025f, -0.285f), "poly"),
+            new Part("box", new Vector3(0.03f, 0.025f, 0.05f), new Vector3(0, 0.11f, 0.08f), "metal"),
+            new Part("cyl", new Vector3(0.02f, 0.07f, 0), new Vector3(0, 0.138f, 0.08f), "metal"),
+            new Part("cyl", new Vector3(0.017f, 0.005f, 0), new Vector3(0, 0.138f, 0.118f), "glass"),
+            new Part("box", new Vector3(0.026f, 0.06f, 0.035f), new Vector3(0, 0.02f, 0.4f), "poly", new Vector3(0.1f, 0, 0)),
+        };
+        Rail(p, -0.02f, 0.2f, 0.1f);
+        Rail(p, 0.22f, 0.47f, 0.104f);
+
+        // one mesh, one submesh per material
+        var kinds = p.Select(x => x.kind).Distinct().ToList();
+        var verts = new List<Vector3>();
+        var norms = new List<Vector3>();
+        var subTris = kinds.Select(_ => new List<int>()).ToList();
+        foreach (var part in p)
+        {
+            // Godot's euler (radians, YXZ) on the left-handed side: flip the x rotation's sign for z-forward
+            Quaternion r = Quaternion.Euler(-part.rot.x * Mathf.Rad2Deg, part.rot.y * Mathf.Rad2Deg, part.rot.z * Mathf.Rad2Deg);
+            var tris = subTris[kinds.IndexOf(part.kind)];
+            if (part.shape == "box") AddBox(verts, norms, tris, part.pos, part.size, r);
+            else AddCylinder(verts, norms, tris, part.pos, part.size.x, part.size.z > 0 ? part.size.z : part.size.x, part.size.y, part.shape == "oct" ? 8 : 12, r);
+        }
+        var mesh = new Mesh { name = "rifle" };
+        mesh.SetVertices(verts);
+        mesh.SetNormals(norms);
+        mesh.subMeshCount = kinds.Count;
+        for (int i = 0; i < kinds.Count; i++) mesh.SetTriangles(subTris[i], i);
+        mesh.RecalculateBounds();
+        AssetDatabase.CreateAsset(mesh, Out + "Meshes/rifle.asset");
+
+        var go = new GameObject("Rifle");
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterials = kinds.Select(GunMat).ToArray();
+        muzzle = new GameObject("Muzzle").transform;
+        muzzle.SetParent(go.transform, false);
+        muzzle.localPosition = new Vector3(0, 0.068f, 0.73f);
+        foregrip = new GameObject("Foregrip").transform;
+        foregrip.SetParent(go.transform, false);
+        foregrip.localPosition = new Vector3(0, 0.05f, 0.36f);
+        return go;
+    }
+
+    static void Rail(List<Part> p, float fromZ, float toZ, float y)
+    {
+        p.Add(new Part("box", new Vector3(0.024f, 0.008f, toZ - fromZ), new Vector3(0, y, (fromZ + toZ) / 2), "metal"));
+        for (float z = fromZ + 0.006f; z < toZ - 0.004f; z += 0.0125f)
+            p.Add(new Part("box", new Vector3(0.026f, 0.006f, 0.006f), new Vector3(0, y + 0.007f, z), "metal"));
+    }
+
+    static void AddBox(List<Vector3> v, List<Vector3> n, List<int> t, Vector3 c, Vector3 s, Quaternion r)
+    {
+        Vector3 h = s / 2;
+        Vector3[] dirs = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
+        foreach (var d in dirs)
+        {
+            Vector3 a = Mathf.Abs(d.y) > 0.5f ? Vector3.right : Vector3.up;
+            Vector3 b = Vector3.Cross(d, a);
+            int st = v.Count;
+            for (int i = 0; i < 4; i++)
+            {
+                float sa = (i & 1) == 0 ? -1 : 1, sb = (i & 2) == 0 ? -1 : 1;
+                Vector3 local = Vector3.Scale(d, h) + Vector3.Scale(a, h) * sa + Vector3.Scale(b, h) * sb;
+                v.Add(c + r * local);
+                n.Add(r * d);
+            }
+            Vector3 cr = Vector3.Cross(v[st + 2] - v[st], v[st + 1] - v[st]);
+            if (Vector3.Dot(cr, r * d) > 0) t.AddRange(new[] { st, st + 2, st + 1, st + 2, st + 3, st + 1 });
+            else t.AddRange(new[] { st, st + 1, st + 2, st + 2, st + 1, st + 3 });
+        }
+    }
+
+    /// A tube lying along z: radius r0 at the back, r1 at the front.
+    static void AddCylinder(List<Vector3> v, List<Vector3> n, List<int> t, Vector3 c, float r0, float r1, float len, int sides, Quaternion r)
+    {
+        int st = v.Count;
+        for (int i = 0; i <= sides; i++)
+        {
+            float ang = i * Mathf.PI * 2 / sides;
+            var dir = new Vector3(Mathf.Cos(ang), Mathf.Sin(ang), 0);
+            v.Add(c + r * (dir * r0 + Vector3.back * len / 2)); n.Add(r * dir);
+            v.Add(c + r * (dir * r1 + Vector3.forward * len / 2)); n.Add(r * dir);
+        }
+        for (int i = 0; i < sides; i++)
+        {
+            int a = st + i * 2;
+            t.AddRange(new[] { a, a + 2, a + 1, a + 1, a + 2, a + 3 });
+        }
+        // caps
+        foreach (float end in new[] { -1f, 1f })
+        {
+            int center = v.Count;
+            Vector3 cn = r * (Vector3.forward * end);
+            v.Add(c + r * (Vector3.forward * end * len / 2)); n.Add(cn);
+            float rad = end < 0 ? r0 : r1;
+            for (int i = 0; i <= sides; i++)
+            {
+                float ang = i * Mathf.PI * 2 / sides;
+                v.Add(c + r * (new Vector3(Mathf.Cos(ang), Mathf.Sin(ang), 0) * rad + Vector3.forward * end * len / 2)); n.Add(cn);
+            }
+            for (int i = 0; i < sides; i++)
+            {
+                if (end > 0) t.AddRange(new[] { center, center + 1 + i, center + 2 + i });
+                else t.AddRange(new[] { center, center + 2 + i, center + 1 + i });
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ animator
+
+    static AnimationClip Clip(string file)
+    {
+        var all = AssetDatabase.LoadAllAssetsAtPath(Anims + file + ".fbx");
+        var clip = all.OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__preview__"));
+        if (clip == null) Debug.LogWarning("[Trial] missing animation: " + file);
+        return clip;
+    }
+
+    static void Add2D(BlendTree t, string file, float x, float z)
+    {
+        var c = Clip(file);
+        if (c != null) t.AddChild(c, new Vector2(x, z));
+    }
+
+    /// Walk at 1.77 m/s, run at 4.42, sprint at 6.63: the blend tree positions are those real speeds,
+    /// so the Soldier's velocity picks the clip whose feet match the ground.
+    static BlendTree Standing(AnimatorController ac)
+    {
+        var t = new BlendTree { name = "Standing", blendType = BlendTreeType.FreeformDirectional2D, blendParameter = "MoveX", blendParameterY = "MoveZ" };
+        AssetDatabase.AddObjectToAsset(t, ac);
+        Add2D(t, "idle", 0, 0);
+        float w = Soldier.WalkSpeed, wd = w * 0.7071f, r = Soldier.RunSpeed, rd = r * 0.7071f, s = Soldier.SprintSpeed, sd = s * 0.7071f;
+        Add2D(t, "walk forward", 0, w); Add2D(t, "walk backward", 0, -w); Add2D(t, "walk left", -w, 0); Add2D(t, "walk right", w, 0);
+        Add2D(t, "walk forward left", -wd, wd); Add2D(t, "walk forward right", wd, wd); Add2D(t, "walk backward left", -wd, -wd); Add2D(t, "walk backward right", wd, -wd);
+        Add2D(t, "run forward", 0, r); Add2D(t, "run backward", 0, -r); Add2D(t, "run left", -r, 0); Add2D(t, "run right", r, 0);
+        Add2D(t, "run forward left", -rd, rd); Add2D(t, "run forward right", rd, rd); Add2D(t, "run backward left", -rd, -rd); Add2D(t, "run backward right", rd, -rd);
+        Add2D(t, "sprint forward", 0, s); Add2D(t, "sprint forward left", -sd, sd); Add2D(t, "sprint forward right", sd, sd);
+        return t;
+    }
+
+    static BlendTree Crouching(AnimatorController ac)
+    {
+        var t = new BlendTree { name = "Crouching", blendType = BlendTreeType.FreeformDirectional2D, blendParameter = "MoveX", blendParameterY = "MoveZ" };
+        AssetDatabase.AddObjectToAsset(t, ac);
+        Add2D(t, "idle crouching", 0, 0);
+        float c = Soldier.CrouchSpeed, cd = c * 0.7071f;
+        Add2D(t, "walk crouching forward", 0, c); Add2D(t, "walk crouching backward", 0, -c); Add2D(t, "walk crouching left", -c, 0); Add2D(t, "walk crouching right", c, 0);
+        Add2D(t, "walk crouching forward left", -cd, cd); Add2D(t, "walk crouching forward right", cd, cd);
+        Add2D(t, "walk crouching backward left", -cd, -cd); Add2D(t, "walk crouching backward right", cd, -cd);
+        return t;
+    }
+
+    static BlendTree Lying(AnimatorController ac)
+    {
+        var t = new BlendTree { name = "Prone", blendType = BlendTreeType.Simple1D, blendParameter = "MoveZ", useAutomaticThresholds = false };
+        AssetDatabase.AddObjectToAsset(t, ac);
+        var back = Clip("Crawl Backwards In Prone"); var idle = Clip("Prone Idle"); var fwd = Clip("Prone Forward");
+        if (back != null) t.AddChild(back, -Soldier.ProneBack);
+        if (idle != null) t.AddChild(idle, 0f);
+        if (fwd != null) t.AddChild(fwd, Soldier.ProneForward);
+        return t;
+    }
+
+    static AnimatorController BuildController()
+    {
+        string path = Out + "Soldier.controller";
+        var ac = AnimatorController.CreateAnimatorControllerAtPath(path);
+        ac.AddParameter("MoveX", AnimatorControllerParameterType.Float);
+        ac.AddParameter("MoveZ", AnimatorControllerParameterType.Float);
+        ac.AddParameter("Crouch", AnimatorControllerParameterType.Bool);
+        ac.AddParameter("Prone", AnimatorControllerParameterType.Bool);
+        ac.AddParameter("Grounded", AnimatorControllerParameterType.Bool);
+        ac.AddParameter("Dead", AnimatorControllerParameterType.Bool);
+        ac.AddParameter("DeathIndex", AnimatorControllerParameterType.Int);
+        ac.AddParameter("Reload", AnimatorControllerParameterType.Trigger);
+        ac.AddParameter("Throw", AnimatorControllerParameterType.Trigger);
+        ac.AddParameter("Hit", AnimatorControllerParameterType.Trigger);
+        var ps = ac.parameters;
+        foreach (var p in ps) if (p.name == "Grounded") p.defaultBool = true;
+        ac.parameters = ps;
+
+        // ---- base layer: the whole body ----
+        var layers = ac.layers;
+        layers[0].iKPass = true;
+        ac.layers = layers;
+        var sm = ac.layers[0].stateMachine;
+        var stand = sm.AddState("Standing", new Vector3(300, 0));
+        stand.motion = Standing(ac);
+        var crouch = sm.AddState("Crouching", new Vector3(300, 120));
+        crouch.motion = Crouching(ac);
+        var toProne = sm.AddState("Getting down", new Vector3(550, 120));
+        toProne.motion = Clip("Crouch To Prone");
+        var prone = sm.AddState("Prone", new Vector3(550, 240));
+        prone.motion = Lying(ac);
+        var fromProne = sm.AddState("Getting up", new Vector3(300, 240));
+        fromProne.motion = Clip("Rifle Prone To Kneel");
+        var air = sm.AddState("In the air", new Vector3(50, 0));
+        air.motion = Clip("jump loop");
+        sm.defaultState = stand;
+
+        T(stand, crouch, 0.2f, ("Crouch", true));
+        T(crouch, stand, 0.2f, ("Crouch", false), ("Prone", false));
+        T(stand, toProne, 0.15f, ("Prone", true));
+        T(crouch, toProne, 0.15f, ("Prone", true));
+        var downDone = toProne.AddTransition(prone);
+        downDone.hasExitTime = true; downDone.exitTime = 0.9f; downDone.duration = 0.15f;
+        T(prone, fromProne, 0.15f, ("Prone", false));
+        var upDone = fromProne.AddTransition(crouch);
+        upDone.hasExitTime = true; upDone.exitTime = 0.85f; upDone.duration = 0.2f;
+        T(stand, air, 0.12f, ("Grounded", false));
+        T(crouch, air, 0.12f, ("Grounded", false));
+        T(air, stand, 0.1f, ("Grounded", true));
+
+        // deaths, from any state
+        string[] deaths = { "death from the front", "death from the back", "death from right", "death crouching headshot front" };
+        for (int i = 0; i < deaths.Length; i++)
+        {
+            var d = sm.AddState("Death " + i, new Vector3(800, i * 70));
+            d.motion = Clip(deaths[i]);
+            var t = sm.AddAnyStateTransition(d);
+            t.AddCondition(AnimatorConditionMode.If, 0, "Dead");
+            t.AddCondition(AnimatorConditionMode.Equals, i, "DeathIndex");
+            t.canTransitionToSelf = false;
+            t.duration = 0.1f;
+            t.hasExitTime = false;
+        }
+
+        // ---- upper body layer: reloading, throwing, flinching ----
+        var mask = new AvatarMask { name = "UpperBody" };
+        for (int i = 0; i < (int)AvatarMaskBodyPart.LastBodyPart; i++) mask.SetHumanoidBodyPartActive((AvatarMaskBodyPart)i, false);
+        foreach (var part in new[] { AvatarMaskBodyPart.Body, AvatarMaskBodyPart.Head, AvatarMaskBodyPart.LeftArm, AvatarMaskBodyPart.RightArm,
+                                     AvatarMaskBodyPart.LeftFingers, AvatarMaskBodyPart.RightFingers, AvatarMaskBodyPart.LeftHandIK, AvatarMaskBodyPart.RightHandIK })
+            mask.SetHumanoidBodyPartActive(part, true);
+        AssetDatabase.CreateAsset(mask, Out + "UpperBody.mask");
+        var upper = new AnimatorControllerLayer
+        {
+            name = "Upper body",
+            defaultWeight = 1f,
+            avatarMask = mask,
+            blendingMode = AnimatorLayerBlendingMode.Override,
+            stateMachine = new AnimatorStateMachine { name = "Upper body" },
+        };
+        AssetDatabase.AddObjectToAsset(upper.stateMachine, ac);
+        ac.AddLayer(upper);
+        var usm = upper.stateMachine;
+        var empty = usm.AddState("Nothing", new Vector3(300, 0));
+        usm.defaultState = empty;
+        var reload = usm.AddState("Reload", new Vector3(550, 0));
+        reload.motion = Clip("reloading");
+        var proneReload = usm.AddState("Prone reload", new Vector3(550, 80));
+        proneReload.motion = Clip("Prone Reloading");
+        var toss = usm.AddState("Throw", new Vector3(550, 160));
+        toss.motion = Clip("toss grenade");
+        var proneThrow = usm.AddState("Prone throw", new Vector3(550, 240));
+        proneThrow.motion = Clip("Throw Grenade");
+        var flinch = usm.AddState("Flinch", new Vector3(550, 320));
+        flinch.motion = Clip("hit reaction");
+        flinch.speed = 1.4f;
+
+        void Act(AnimatorState s, string trigger, bool proneState)
+        {
+            var t = empty.AddTransition(s);
+            t.AddCondition(AnimatorConditionMode.If, 0, trigger);
+            t.AddCondition(proneState ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0, "Prone");
+            t.duration = 0.15f;
+            t.hasExitTime = false;
+            var back = s.AddTransition(empty);
+            back.hasExitTime = true;
+            back.exitTime = 0.9f;
+            back.duration = 0.2f;
+            var dead = s.AddTransition(empty);
+            dead.AddCondition(AnimatorConditionMode.If, 0, "Dead");
+            dead.duration = 0.1f;
+        }
+        Act(reload, "Reload", false);
+        Act(proneReload, "Reload", true);
+        Act(toss, "Throw", false);
+        Act(proneThrow, "Throw", true);
+        var fl = empty.AddTransition(flinch);
+        fl.AddCondition(AnimatorConditionMode.If, 0, "Hit");
+        fl.AddCondition(AnimatorConditionMode.IfNot, 0, "Dead");
+        fl.duration = 0.05f;
+        var flBack = flinch.AddTransition(empty);
+        flBack.hasExitTime = true; flBack.exitTime = 0.6f; flBack.duration = 0.25f;
+
+        EditorUtility.SetDirty(ac);
+        AssetDatabase.SaveAssets();
+        return ac;
+    }
+
+    static void T(AnimatorState from, AnimatorState to, float duration, params (string name, bool on)[] conds)
+    {
+        var t = from.AddTransition(to);
+        t.hasExitTime = false;
+        t.duration = duration;
+        foreach (var c in conds) t.AddCondition(c.on ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0, c.name);
+    }
+}

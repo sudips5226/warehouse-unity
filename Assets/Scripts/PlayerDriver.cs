@@ -1,0 +1,116 @@
+using UnityEngine;
+
+/// Turns your touches (or keyboard and mouse in the Editor) into the soldier's wants, and runs the
+/// over-the-shoulder camera, PUBG style: drag the right side to look, the left stick to move,
+/// push the stick to the top to sprint.
+[RequireComponent(typeof(Soldier))]
+public class PlayerDriver : MonoBehaviour
+{
+    Soldier me;
+    Camera cam;
+    Hud hud;
+    float yaw, pitch;
+    float camDist = 2.6f;
+    float fov;
+    Vector3 pivotSmooth;
+    float lastStep;
+    bool stepLeft;
+
+    const float LookSens = 0.16f;          // degrees per screen point dragged
+    const float NormalFov = 62f, AimFov = 44f;
+
+    void Start()
+    {
+        me = GetComponent<Soldier>();
+        cam = Camera.main;
+        hud = Hud.Create(me);
+        yaw = transform.eulerAngles.y;
+        fov = NormalFov;
+        pivotSmooth = transform.position + Vector3.up * 1.6f;
+    }
+
+    void Update()
+    {
+        // ---- look ----
+        Vector2 look = hud.TakeLook();
+#if UNITY_EDITOR || UNITY_STANDALONE
+        if (Input.GetMouseButton(1) || Cursor.lockState == CursorLockMode.Locked)
+            look += new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * 6f;
+#endif
+        float sens = me.wantAim ? LookSens * 0.55f : LookSens;
+        yaw += look.x * sens;
+        pitch = Mathf.Clamp(pitch + look.y * sens, -70f, 75f);
+
+        // ---- move ----
+        Vector2 stick = hud.Stick;
+#if UNITY_EDITOR || UNITY_STANDALONE
+        var keys = new Vector2((Input.GetKey(KeyCode.D) ? 1 : 0) - (Input.GetKey(KeyCode.A) ? 1 : 0),
+                               (Input.GetKey(KeyCode.W) ? 1 : 0) - (Input.GetKey(KeyCode.S) ? 1 : 0));
+        if (keys != Vector2.zero) stick = keys.normalized * (Input.GetKey(KeyCode.LeftShift) ? 1f : 0.9f);
+        if (Input.GetKeyDown(KeyCode.C)) me.SetCrouch(!me.Crouched);
+        if (Input.GetKeyDown(KeyCode.Z)) me.SetProne(!me.Prone);
+        if (Input.GetKeyDown(KeyCode.R)) me.Reload();
+        if (Input.GetKeyDown(KeyCode.G)) me.ThrowGrenade();
+        if (Input.GetKeyDown(KeyCode.Space)) me.wantJump = true;
+        bool mouseFire = Input.GetMouseButton(0);
+#else
+        bool mouseFire = false;
+#endif
+        me.moveInput = stick;
+        me.wantSprint = hud.Sprinting || stick.magnitude > 0.97f && stick.y > 0.85f;
+        me.wantFire = hud.Firing || mouseFire;
+        me.wantAim = hud.Aiming;
+        me.aimYaw = yaw;
+        me.aimPitch = pitch;
+
+        if (hud.TakeJump()) me.wantJump = true;
+        if (hud.TakeCrouch()) me.SetCrouch(!me.Crouched);
+        if (hud.TakeProne()) me.SetProne(!me.Prone);
+        if (hud.TakeReload()) me.Reload();
+        if (hud.TakeGrenade()) me.ThrowGrenade();
+
+        Footsteps();
+    }
+
+    void LateUpdate()
+    {
+        if (cam == null) return;
+        // the camera sits behind your right shoulder; closer and tighter when aiming
+        float eye = me.Dead ? 1.0f : me.EyeHeight;
+        Vector3 pivot = transform.position + Vector3.up * (eye + 0.05f);
+        pivotSmooth = Vector3.Lerp(pivotSmooth, pivot, 1f - Mathf.Exp(-14f * Time.deltaTime));
+        float wantDist = me.wantAim ? 1.15f : (me.Prone ? 2.2f : 2.6f);
+        float shoulder = me.wantAim ? 0.42f : 0.55f;
+        Quaternion rot = Quaternion.Euler(-pitch, yaw, 0);
+        Vector3 side = rot * Vector3.right * shoulder;
+        Vector3 back = rot * Vector3.back;
+        // keep the camera out of walls
+        float dist = wantDist;
+        if (Physics.SphereCast(pivotSmooth + side * 0.5f, 0.2f, back, out var hit, wantDist, ~0, QueryTriggerInteraction.Ignore)
+            && hit.collider.GetComponentInParent<Soldier>() == null)
+            dist = Mathf.Max(0.3f, hit.distance - 0.05f);
+        camDist = dist < camDist ? dist : Mathf.Lerp(camDist, dist, 1f - Mathf.Exp(-6f * Time.deltaTime));
+        cam.transform.SetPositionAndRotation(pivotSmooth + side + back * camDist, rot);
+        fov = Mathf.Lerp(fov, me.wantAim ? AimFov : NormalFov, 1f - Mathf.Exp(-12f * Time.deltaTime));
+        cam.fieldOfView = fov;
+
+        // what the crosshair points at, so bullets go where you look (not where the rifle happens to point)
+        Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f));
+        ray.origin += ray.direction * (camDist + 0.4f);
+        me.aimPoint = Physics.Raycast(ray, out var aimHit, 200f, ~0, QueryTriggerInteraction.Ignore) && aimHit.collider.GetComponentInParent<Soldier>() != me
+            ? aimHit.point : ray.origin + ray.direction * 200f;
+        me.hasAimPoint = true;
+    }
+
+    void Footsteps()
+    {
+        float speed = me.Velocity.magnitude;
+        if (speed < 0.5f || me.Prone || me.Dead || Fx.I.steps == null || Fx.I.steps.Length == 0) return;
+        float interval = Mathf.Lerp(0.6f, 0.28f, Mathf.InverseLerp(1.5f, 6.6f, speed));
+        if (Time.time - lastStep < interval) return;
+        lastStep = Time.time;
+        stepLeft = !stepLeft;
+        float vol = me.Crouched ? 0.15f : Mathf.Lerp(0.25f, 0.6f, speed / 6.6f);
+        Fx.I.Play(Fx.I.steps[Random.Range(0, Fx.I.steps.Length)], transform.position, vol, stepLeft ? 0.97f : 1.03f);
+    }
+}
