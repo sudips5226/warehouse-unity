@@ -848,15 +848,28 @@ namespace Bunker
             }
             if (d == 4 && match.layout.StairBottomAt(cell, out var up))
             {
+                // to the foot of the stair, then (once at it or on it) up to the top
                 var foot = BunkerWorld.StairFoot(up);
-                return (transform.position - foot).sqrMagnitude < 4f ? NavTo(BunkerWorld.StairHead(up)) : NavTo(foot);
+                bool started = OnStair(up) || new Vector2(transform.position.x - foot.x, transform.position.z - foot.z).magnitude < 1.5f;
+                return started ? NavTo(BunkerWorld.StairHead(up)) : NavTo(foot);
             }
             if (d == 5 && match.layout.StairTopAt(cell, out var down))
             {
                 var head = BunkerWorld.StairHead(down);
-                return (transform.position - head).sqrMagnitude < 4f ? NavTo(BunkerWorld.StairFoot(down)) : NavTo(head);
+                bool started = OnStair(down) || new Vector2(transform.position.x - head.x, transform.position.z - head.z).magnitude < 1.5f;
+                return started ? NavTo(BunkerWorld.StairFoot(down)) : NavTo(head);
             }
             return NavTo(dest);
+        }
+
+        /// Standing on the ramp itself (between its two ends, within its width).
+        bool OnStair(Stair st)
+        {
+            var c = BunkerWorld.Centre(st.bottom);
+            float lx = transform.position.x - c.x, lz = transform.position.z - c.z;
+            float x0 = -st.dir * MazeLayout.StairLow, x1 = st.dir * MazeLayout.StairHigh;
+            float y = transform.position.y - c.y;
+            return Mathf.Abs(lz) < MazeLayout.StairHalfWidth + 0.2f && lx > Mathf.Min(x0, x1) - 0.3f && lx < Mathf.Max(x0, x1) + 0.3f && y > 0.15f && y < MazeLayout.LevelHeight - 0.15f;
         }
 
         Vector3 NavTo(Vector3 goalPos)
