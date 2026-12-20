@@ -71,6 +71,13 @@ public static class WarehouseBuilder
         m = new Material(Shader.Find("Universal Render Pipeline/Lit"));
         m.name = kind;
         string tex = "Assets/Art/Textures/" + s.set;
+        if (kind == "floor")
+        {
+            string t = tex + "_albedo.jpg";
+            var main = AssetDatabase.LoadMainAssetAtPath(t);
+            var all = AssetDatabase.LoadAllAssetsAtPath(t);
+            Debug.Log($"[Trial] texture check {t}: file {System.IO.File.Exists(t)}, type {AssetDatabase.GetMainAssetTypeAtPath(t)}, main {(main != null ? main.GetType().Name : "null")}, objects {all.Length}, importer {AssetImporter.GetAtPath(t)?.GetType().Name}");
+        }
         m.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(tex + "_albedo.jpg"));
         m.SetColor("_BaseColor", s.tint);
         m.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(tex + "_normal.png"));

@@ -405,6 +405,8 @@ public class Soldier : MonoBehaviour
     {
         Init();
         Start();
+        anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        foreach (var r in bodyRenderers) if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = true;
         Crouched = crouch;
         Prone = prone;
         lowered = lowRifle;

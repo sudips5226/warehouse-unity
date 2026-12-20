@@ -53,6 +53,12 @@ public static class TrialShots
             s.EditorPose(p.move, p.crouch, p.prone, p.low, p.pitch, p.trigger, p.secs);
             var head = s.anim.GetBoneTransform(HumanBodyBones.Head);
             var rh = s.anim.GetBoneTransform(HumanBodyBones.RightHand);
+            if (i == 0)
+                foreach (var br in s.bodyRenderers)
+                {
+                    var smr = br as SkinnedMeshRenderer;
+                    Debug.Log($"[Trial] body renderer {br.name}: enabled {br.enabled}, active {br.gameObject.activeInHierarchy}, bounds {br.bounds.center:F2} {br.bounds.size:F2}, verts {(smr != null && smr.sharedMesh != null ? smr.sharedMesh.vertexCount : -1)}, shader {br.sharedMaterial?.shader?.name}, layer {br.gameObject.layer}");
+                }
             Debug.Log($"[Trial] pose {p.name}: head {(head != null ? head.position.ToString("F2") : "?")} right hand {(rh != null ? rh.position.ToString("F2") : "?")} rifle {s.gun.position:F2}");
             s.SetTeamLook(i % 2 == 0 ? new Color(0.82f, 0.9f, 1f) : new Color(1f, 0.88f, 0.74f));
         }

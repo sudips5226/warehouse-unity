@@ -20,6 +20,7 @@ public static class TrialBuild
     [MenuItem("Trial/Generate scene")]
     public static void Generate()
     {
+        AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
         if (AssetDatabase.IsValidFolder("Assets/Generated")) AssetDatabase.DeleteAsset("Assets/Generated");
         AssetDatabase.CreateFolder("Assets", "Generated");
         AssetDatabase.CreateFolder("Assets/Generated", "Materials");
