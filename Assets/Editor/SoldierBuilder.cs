@@ -34,7 +34,7 @@ public static class SoldierBuilder
         if (anim == null) anim = body.AddComponent<Animator>();
         anim.applyRootMotion = false;
         var importedAvatar = AssetDatabase.LoadAllAssetsAtPath("Assets/Art/Soldier/soldier.fbx").OfType<Avatar>().FirstOrDefault();
-        if (importedAvatar != null) anim.avatar = AvatarFix.Best(model, importedAvatar);
+        if (importedAvatar != null) anim.avatar = importedAvatar;
         // sampling the moves poses the bones; put them back afterwards so the prefab keeps its rest pose
         var saved = body.GetComponentsInChildren<Transform>().Select(x => (x, x.localPosition, x.localRotation, x.localScale)).ToList();
         CheckClips(anim);

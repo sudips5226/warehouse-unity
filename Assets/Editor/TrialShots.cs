@@ -1,3 +1,4 @@
+using System.Linq;
 using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -109,9 +110,14 @@ public static class TrialShots
             var clip = SoldierBuilder.Clip(file);
             if (clip == null) continue;
             // 1. the Mixamo skeleton in the file
-            var srcModel = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Anims/" + file + ".fbx");
+            // the Mixamo skeleton in its shared T-pose set-up (MixamoRig), which every move file uses
+            var srcModel = AssetDatabase.LoadAssetAtPath<GameObject>(MixamoRig.Dir + "rig.fbx");
+            var rigAvatar = AssetDatabase.LoadAllAssetsAtPath(MixamoRig.Dir + "rig.fbx").OfType<Avatar>().FirstOrDefault();
+            if (srcModel == null) continue;
             var src = (GameObject)Object.Instantiate(srcModel);
             var srcAnim = src.GetComponent<Animator>();
+            if (srcAnim == null) srcAnim = src.AddComponent<Animator>();
+            srcAnim.avatar = rigAvatar;
             // 2. our soldier, posed from the clip
             var s = (Soldier)PrefabUtility.InstantiatePrefab(prefab);
             s.transform.position = new Vector3(30, 0, 30);
@@ -168,6 +174,8 @@ public static class TrialShots
             // 6. the Mixamo skeleton the same way
             var src2 = (GameObject)Object.Instantiate(srcModel, new Vector3(-30, 0, -30), Quaternion.identity);
             var src2Anim = src2.GetComponent<Animator>();
+            if (src2Anim == null) src2Anim = src2.AddComponent<Animator>();
+            src2Anim.avatar = rigAvatar;
             float mMin = 999, mMax = 0;
             if (src2Anim != null)
             {
