@@ -10,7 +10,7 @@ public class PlayerDriver : MonoBehaviour
     Camera cam;
     Hud hud;
     float yaw, pitch;
-    float camDist = 2.6f;
+    float camDist = CamDist;
     float fov;
     Vector3 pivotSmooth;
     float lastStep;
@@ -18,7 +18,10 @@ public class PlayerDriver : MonoBehaviour
     int keyPeek;
 
     const float LookSens = 0.16f;          // degrees per screen point dragged
-    const float NormalFov = 62f, AimFov = 44f;
+    // PUBG-style framing (from your BGMI screenshot): close behind, a little to the right and above the head,
+    // so the soldier fills the lower middle of the screen and the crosshair sits just above the helmet
+    public const float NormalFov = 50f, AimFov = 38f;
+    public const float CamDist = 1.6f, CamSide = 0.3f, CamHeight = 0.3f, AimDist = 1.05f, AimSide = 0.4f;
 
     void Start()
     {
@@ -81,7 +84,7 @@ public class PlayerDriver : MonoBehaviour
         if (cam == null) return;
         // the camera sits behind your right shoulder; closer and tighter when aiming
         float eye = me.Dead ? 1.0f : me.EyeHeight;
-        Vector3 pivot = transform.position + Vector3.up * (eye + 0.05f);
+        Vector3 pivot = transform.position + Vector3.up * (eye + (me.wantAim ? 0.12f : CamHeight));
         // peeking: the view slides to that side with the head, cut short by a wall there
         if (Mathf.Abs(me.Lean) > 0.01f)
         {
@@ -93,8 +96,8 @@ public class PlayerDriver : MonoBehaviour
             pivot += sideDir * want;
         }
         pivotSmooth = Vector3.Lerp(pivotSmooth, pivot, 1f - Mathf.Exp(-14f * Time.deltaTime));
-        float wantDist = me.wantAim ? 1.15f : (me.Prone ? 2.2f : 2.6f);
-        float shoulder = me.wantAim ? 0.42f : 0.55f;
+        float wantDist = me.wantAim ? AimDist : (me.Prone ? CamDist + 0.4f : CamDist);
+        float shoulder = me.wantAim ? AimSide : CamSide;
         Quaternion rot = Quaternion.Euler(-pitch, yaw, 0);
         // practice ground: look at your soldier from the side or the front to check the moves
         int view = hud.View;

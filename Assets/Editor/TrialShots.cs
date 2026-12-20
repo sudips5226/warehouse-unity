@@ -85,10 +85,10 @@ public static class TrialShots
         enemy.EditorPose(new Vector3(Soldier.RunSpeed * 0.7f, 0, Soldier.RunSpeed * 0.7f), false, false, 0f, 0f, null, 0.9f);
         enemy.SetTeamLook(new Color(1f, 0.88f, 0.74f));
         Quaternion look = Quaternion.Euler(4f, 0, 0);
-        cam.transform.SetPositionAndRotation(me.transform.position + Vector3.up * 1.65f + look * new Vector3(0.55f, 0, -2.6f), look);
-        Render(cam, "match_view", 62f);
-        cam.transform.SetPositionAndRotation(me.transform.position + Vector3.up * 1.65f + look * new Vector3(0.42f, 0, -1.15f), look);
-        Render(cam, "match_aim", 44f);
+        cam.transform.SetPositionAndRotation(me.transform.position + Vector3.up * (1.6f + PlayerDriver.CamHeight) + look * new Vector3(PlayerDriver.CamSide, 0, -PlayerDriver.CamDist), look);
+        Render(cam, "match_view", PlayerDriver.NormalFov);
+        cam.transform.SetPositionAndRotation(me.transform.position + Vector3.up * (1.6f + 0.12f) + look * new Vector3(PlayerDriver.AimSide, 0, -PlayerDriver.AimDist), look);
+        Render(cam, "match_aim", PlayerDriver.AimFov);
         cam.transform.SetPositionAndRotation(me.transform.position + new Vector3(1.6f, 1.4f, 1.2f), Quaternion.LookRotation(me.transform.position + Vector3.up * 1.2f - (me.transform.position + new Vector3(1.6f, 1.4f, 1.2f))));
         Render(cam, "gun_hold", 40f);
         Debug.Log("[Trial] pictures saved in " + Path.GetFullPath(Dir));
