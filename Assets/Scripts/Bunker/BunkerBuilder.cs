@@ -423,7 +423,7 @@ namespace Bunker
                 if (lx == 0 && lz == 0) p = BunkerWorld.At(c, -C * 0.5f + T * 0.5f + 0.08f, -1.5f, 2.9f);
                 mk.Box(kit.lampHousing, p, new Vector3(0.3f, 0.2f, 0.16f));
                 mk.Box(kit.redLamp, p + new Vector3(0, -0.02f, 0), new Vector3(0.2f, 0.12f, 0.18f));
-                var li = Lamp(w, c.l, p + new Vector3(0, -0.1f, 0), new Color(1f, 0.18f, 0.08f), 2.2f, 7.5f);
+                var li = Lamp(w, c.l, p + new Vector3(0, -0.1f, 0), new Color(1f, 0.18f, 0.08f), 6f, 9f);
                 if (rng.NextDouble() < 0.4) li.gameObject.AddComponent<Flicker>().mode = 1;
             }
             else
@@ -432,7 +432,7 @@ namespace Bunker
                 var p = BunkerWorld.At(c, lx, lz, Clear - 0.12f);
                 mk.Box(kit.lampHousing, p + Vector3.up * 0.06f, new Vector3(1.3f, 0.08f, 0.3f));
                 mk.Box(kit.whiteLamp, p - Vector3.up * 0.02f, new Vector3(1.2f, 0.06f, 0.12f));
-                var li = Lamp(w, c.l, p + Vector3.down * 0.15f, new Color(0.85f, 0.95f, 1f), 5.5f, 11f, LightType.Spot);
+                var li = Lamp(w, c.l, p + Vector3.down * 0.25f, new Color(0.85f, 0.95f, 1f), 22f, 13f);
                 if (kind == 2) li.gameObject.AddComponent<Flicker>().mode = 0;
             }
         }
@@ -569,7 +569,7 @@ namespace Bunker
             var sk = new MeshKit();
             sk.Box(kit.exitGlow, signPos, (Mathf.Abs(along.z) > 0.5f) ? new Vector3(0.06f, 0.3f, 0.9f) : new Vector3(0.9f, 0.3f, 0.06f), 0.9f);
             sk.Flush(w.levelRoots[l], "exit sign", false);
-            var green = Lamp(w, l, signPos - outDir * 0.3f, new Color(0.2f, 1f, 0.35f), 2.5f, 8f);
+            var green = Lamp(w, l, signPos - outDir * 0.3f, new Color(0.2f, 1f, 0.35f), 7f, 10f);
             var door = go.AddComponent<BlastDoor>();
             door.leaf = go.transform;
             door.daylight = day;

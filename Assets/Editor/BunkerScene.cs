@@ -165,7 +165,7 @@ public static class BunkerScene
     {
         RenderSettings.skybox = null;
         RenderSettings.ambientMode = AmbientMode.Flat;
-        RenderSettings.ambientLight = new Color(0.028f, 0.03f, 0.032f);
+        RenderSettings.ambientLight = new Color(0.055f, 0.06f, 0.065f);
         RenderSettings.ambientIntensity = 1f;
         RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
         RenderSettings.reflectionIntensity = 0.2f;
@@ -274,7 +274,7 @@ public static class BunkerScene
                 li.transform.SetParent(s.gun, false);
                 li.transform.localPosition = new Vector3(0.03f, 0.02f, 0.45f);
                 li.type = LightType.Spot;
-                li.range = 26f; li.spotAngle = 52f; li.innerSpotAngle = 18f; li.intensity = 14f;
+                li.range = 32f; li.spotAngle = 56f; li.innerSpotAngle = 22f; li.intensity = 140f;
                 li.color = new Color(1f, 0.95f, 0.85f);
             }
             return s;
@@ -328,7 +328,8 @@ public static class BunkerScene
         sun.transform.rotation = Quaternion.Euler(60, 30, 0);
         RenderSettings.fog = false;
         RenderSettings.ambientLight = new Color(0.35f, 0.35f, 0.35f);
-        Shot(cam, new Vector3(0, 55f, -48f), new Vector3(0, 0, 2f), "bunker_level1_from_above", 62f);
+        cam.farClipPlane = 200f;
+        Shot(cam, new Vector3(0, 62f, -40f), new Vector3(0, 0, 4f), "bunker_level1_from_above", 62f);
         Debug.Log("[Bunker] pictures saved");
     }
 

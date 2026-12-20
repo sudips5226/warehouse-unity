@@ -165,10 +165,10 @@ namespace Bunker
             go.transform.localRotation = Quaternion.Euler(4f, 0, 0);
             var li = go.AddComponent<Light>();
             li.type = LightType.Spot;
-            li.range = 26f;
-            li.spotAngle = 52f;
-            li.innerSpotAngle = 18f;
-            li.intensity = s.isPlayer ? 16f : 12f;
+            li.range = 32f;
+            li.spotAngle = 56f;
+            li.innerSpotAngle = 22f;
+            li.intensity = s.isPlayer ? 140f : 100f;
             li.color = new Color(1f, 0.95f, 0.85f);
             li.shadows = LightShadows.None;
             li.renderMode = LightRenderMode.ForcePixel;

@@ -295,7 +295,7 @@ namespace Bunker
             {
                 openT += Time.deltaTime;
                 leaf.position = closedPos + Vector3.up * Mathf.SmoothStep(0, 3.3f, openT / 2.5f);
-                daylight.intensity = Mathf.Lerp(0f, 12f, openT / 2.5f);
+                daylight.intensity = Mathf.Lerp(0f, 60f, openT / 2.5f);
                 return;
             }
             var k = bus.world.key;

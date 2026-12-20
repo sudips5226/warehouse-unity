@@ -32,8 +32,8 @@ namespace Bunker
                 for (int y = 0; y < n; y++)
                 {
                     Link link = (bx == 0 || bx == n) ? Link.Wall : m.east[level, bx - 1, y];
-                    if (link == Link.Open) continue;
                     int x0 = bx * Px, y0 = y * Px;
+                    if (link == Link.Open) { Rect(x0, y0 + Wall, x0 + Wall, y0 + Px, floor); continue; }
                     Rect(x0, y0, x0 + Wall, y0 + Px + Wall, wall);
                     if (link == Link.Door) Rect(x0, y0 + doorOff - doorPx / 2 + Wall / 2, x0 + Wall, y0 + doorOff + doorPx / 2 + Wall / 2, floor);
                 }
@@ -41,8 +41,8 @@ namespace Bunker
                 for (int x = 0; x < n; x++)
                 {
                     Link link = (by == 0 || by == n) ? Link.Wall : m.north[level, x, by - 1];
-                    if (link == Link.Open) continue;
                     int x0 = x * Px, y0 = by * Px;
+                    if (link == Link.Open) { Rect(x0 + Wall, y0, x0 + Px, y0 + Wall, floor); continue; }
                     Rect(x0, y0, x0 + Px + Wall, y0 + Wall, wall);
                     if (link == Link.Door) Rect(x0 + doorOff - doorPx / 2 + Wall / 2, y0, x0 + doorOff + doorPx / 2 + Wall / 2, y0 + Wall, floor);
                 }

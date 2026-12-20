@@ -1,3 +1,37 @@
+# Bunker (and the Warehouse U trial)
+
+## Bunker: a battle royale in a flooding maze
+The first scene. 4 squads of 3 (you and 2 bot teammates against 3 bot squads), fully offline, in an abandoned
+underground military bunker that is a new random maze every match.
+- **The bunker**: 3 levels of 7 x 7 rooms (10 m each), doorways, a few open halls, 2 or 3 stairs up from every
+  level. Squads start in the corners of the bottom level; the blast door is on an outer wall of the top level.
+- **The map**: shown for 10 seconds before the match (all three levels, your start, the stairs, the blast door),
+  then hidden for the whole match. The key isn't shown; everyone is told it is near the middle of level 2.
+- **The key**: whoever walks over it picks it up, and every squad is told. The carrier stands at the blast door
+  for 3 seconds to unlock it (loud), and their squad wins. Or win by being the last squad standing.
+- **Water**: rises from minute 4; by minute 8 the bottom half is under water. Standing in water drains health.
+  10 minutes at most (then the squad with the most left standing wins).
+- **Dark**: you see by your torch (TORCH button, or F) and a few old lamps. A lit torch gives you away; so do
+  footsteps and shots. Bots see and hear by the same rules.
+- **Traps** (few, and visible if you look): cracked ceilings that come down (walk under, or shoot them), floor
+  hatches with loose bolts that drop you a level, gas leaks (green haze), tripwires across doorways (crouch to
+  step over, or shoot the charge). Medkits heal 60. Gun cases let you swap for an SMG, marksman rifle or shotgun.
+- **Realism**: a hit costs about 10% accuracy for a moment; below 10% health you limp and breathe hard.
+- **Bots with their own minds** (`Assets/Scripts/Bunker/BunkerBot.cs`): each has a personality (11 archetypes
+  such as Hunter, Ghost, Sentinel, Gambler, Scout, Survivor, Tactician, each with random twists, and a skill
+  tier), its own memory of the 10-second map that fades and gets corrected as it walks, its own senses, and its
+  own way of choosing what to do every half second. Press **BRAINS** to see what each bot near you is thinking.
+  The end screen lists every bot's personality. Nothing is online: it all runs on the phone.
+
+Code: `Assets/Scripts/Bunker/` (maze, builder, match, bots, HUD) and `Assets/Editor/BunkerScene.cs`.
+
+### Building the bunker
+`.github/workflows/bunker.yml` runs on every push to the `bunker-maze` branch:
+1. **sim**: a Linux build that the build machine runs with no screen; 12 bots play a whole match and the job
+   log shows what happened (kills, the key, the door, traps) and what every bot was thinking.
+2. **android**: an APK (artifact `bunker-apk`) and pictures of a sample bunker (artifact `bunker-pictures`, also
+   on the `bunker-pictures` branch).
+
 # Warehouse U: Unity trial of the warehouse shooter
 
 A trial to see whether the game (Godot version: sudips5226/game1) should move to Unity, to keep big online
