@@ -49,7 +49,7 @@ public static class TrialShots
             var p = poses[i];
             var s = (Soldier)PrefabUtility.InstantiatePrefab(prefab);
             s.transform.SetParent(group.transform);
-            s.transform.SetPositionAndRotation(new Vector3(-9f + i * 2.2f, 0, 7f), Quaternion.Euler(0, 200f, 0));
+            s.transform.SetPositionAndRotation(new Vector3(-9f + i * 2.2f, 0, 13.8f), Quaternion.Euler(0, 200f, 0));
             s.EditorPose(p.move, p.crouch, p.prone, p.low, p.pitch, p.trigger, p.secs);
             var head = s.anim.GetBoneTransform(HumanBodyBones.Head);
             var rh = s.anim.GetBoneTransform(HumanBodyBones.RightHand);
@@ -62,10 +62,12 @@ public static class TrialShots
             Debug.Log($"[Trial] pose {p.name}: head {(head != null ? head.position.ToString("F2") : "?")} right hand {(rh != null ? rh.position.ToString("F2") : "?")} rifle {s.gun.position:F2}");
             s.SetTeamLook(i % 2 == 0 ? new Color(0.82f, 0.9f, 1f) : new Color(1f, 0.88f, 0.74f));
         }
-        View(cam, new Vector3(0f, 1.5f, 1.5f), new Vector3(0f, 0.9f, 7f), "soldiers_all", 62f);
-        View(cam, new Vector3(-7.5f, 1.3f, 4.6f), new Vector3(-7.9f, 1.1f, 7f), "soldiers_close_1", 45f);
-        View(cam, new Vector3(1.3f, 1.2f, 4.6f), new Vector3(1f, 0.8f, 7f), "soldiers_close_2", 45f);
-        View(cam, new Vector3(6.3f, 1.2f, 4.6f), new Vector3(6f, 0.6f, 7f), "soldiers_close_3", 45f);
+        View(cam, new Vector3(0f, 2.6f, 6.5f), new Vector3(0f, 0.8f, 13.8f), "soldiers_all", 70f);
+        View(cam, new Vector3(-7.9f, 1.4f, 12.1f), new Vector3(-7.9f, 1.0f, 13.8f), "soldiers_close_1", 50f);
+        View(cam, new Vector3(-3.5f, 1.4f, 12.1f), new Vector3(-3.5f, 0.9f, 13.8f), "soldiers_close_2", 50f);
+        View(cam, new Vector3(0.9f, 1.4f, 12.1f), new Vector3(0.9f, 0.9f, 13.8f), "soldiers_close_3", 50f);
+        View(cam, new Vector3(5.3f, 1.2f, 12.1f), new Vector3(5.3f, 0.5f, 13.8f), "soldiers_close_4", 50f);
+        View(cam, new Vector3(8.6f, 1.4f, 12.3f), new Vector3(8.6f, 1.0f, 13.8f), "soldiers_close_5", 45f);
         Object.DestroyImmediate(group);
 
         // what you see in a match: your soldier from over the right shoulder, aiming down the hall

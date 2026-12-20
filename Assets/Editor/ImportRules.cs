@@ -66,7 +66,9 @@ public class ImportRules : AssetPostprocessor
             c.lockRootHeightY = true;
             c.lockRootPositionXZ = true;
             c.keepOriginalOrientation = true;
-            c.keepOriginalPositionY = true;
+            // height from the feet, so lying down puts the body on the floor instead of half under it
+            c.keepOriginalPositionY = false;
+            c.heightFromFeet = true;
             c.keepOriginalPositionXZ = true;
         }
         mi.clipAnimations = clips;
