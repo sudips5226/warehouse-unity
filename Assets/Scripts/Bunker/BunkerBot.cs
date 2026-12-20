@@ -750,6 +750,7 @@ namespace Bunker
             if (stuckFor > 1.5f)
             {
                 stuckFor = 0f;
+                stuckCount++;
                 navAt = -100f;
                 routeAt = -100f;
                 me.moveInput = new Vector2(Random.value < 0.5f ? -1 : 1, -0.3f);
@@ -819,9 +820,15 @@ namespace Bunker
             }
             if (d < 4)
             {
+                // line up in front of the doorway first, then go through (straight at it if the navmesh can't help)
                 var door = BunkerWorld.DoorPoint(match.layout, cell, d);
-                var through = door + new Vector3(MazeLayout.DX[d], 0, MazeLayout.DY[d]) * 1.6f;
-                return NavTo(through);
+                var step = new Vector3(MazeLayout.DX[d], 0, MazeLayout.DY[d]);
+                var before = door - step * 1.3f;
+                var through = door + step * 1.8f;
+                Vector3 me2 = transform.position;
+                float along = Vector3.Dot(me2 - door, step);
+                float across = (me2 - door - step * along).magnitude;
+                return (along > -1.6f && across < 0.8f) ? NavTo(through) : NavTo(before);
             }
             if (d == 4 && match.layout.StairBottomAt(cell, out var up))
             {
@@ -843,12 +850,16 @@ namespace Bunker
                 navAt = Time.time;
                 navGoal = goalPos;
                 corner = 1;
+                navFails++;
                 if (!NavMesh.SamplePosition(goalPos, out var hit, 3f, NavMesh.AllAreas) ||
-                    !NavMesh.CalculatePath(transform.position, hit.position, NavMesh.AllAreas, nav) || nav.corners.Length < 2)
+                    !NavMesh.SamplePosition(transform.position, out var from, 2f, NavMesh.AllAreas) ||
+                    !NavMesh.CalculatePath(from.position, hit.position, NavMesh.AllAreas, nav) || nav.corners.Length < 2 ||
+                    nav.status == NavMeshPathStatus.PathInvalid)
                 {
                     nav.ClearCorners();
                     return goalPos;
                 }
+                navFails--;
             }
             var cs = nav.corners;
             if (cs.Length < 2) return goalPos;
@@ -1073,6 +1084,18 @@ namespace Bunker
         public bool Prefers(Soldier.Gun g) => g == Favourite();
 
         public void SayGun(Soldier.Gun g) => Say($"{Soldier.Stats(g).name}. That's more like it.");
+
+        int navFails, stuckCount;
+        Vector3 loggedAt;
+
+        /// For the test match log: where it is, where it's heading, and whether it's getting stuck.
+        public string Trace()
+        {
+            float moved = (transform.position - loggedAt).magnitude;
+            loggedAt = transform.position;
+            var dc = MazeLayout.CellAt(dest.x, dest.y, dest.z);
+            return $"at {cell} ({transform.position.x:0},{transform.position.y:0.0},{transform.position.z:0}) moved {moved:0}m | dest {(hasDest ? dc.ToString() : "-")} route {route.Count} nav {nav?.corners.Length ?? 0} {nav?.status} | stuck {stuckCount} navfail {navFails} | in {me.moveInput.magnitude:0.0}";
+        }
 
         public string Status => $"{me.callsign} [{p.archetype}, {p.TierName}] {goal}: {thought}";
     }

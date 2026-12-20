@@ -299,7 +299,8 @@ namespace Bunker
         /// Every death (called by Game.OnKill).
         public void OnDeath(Soldier victim, Soldier killer)
         {
-            Log($"{MatchTime:0}s {victim.callsign} ({SquadNames[victim.team]}) killed by {(killer != null ? killer.callsign : victim.deathCause ?? "?")}");
+            Log($"{MatchTime:0}s {victim.callsign} ({SquadNames[victim.team]}) killed by {(killer != null ? killer.callsign : victim.deathCause ?? "?")}" +
+                (killer != null ? $" from {Vector3.Distance(killer.transform.position, victim.transform.position):0} m, {MazeLayout.CellAt(killer.transform.position.x, killer.transform.position.y, killer.transform.position.z)} -> {MazeLayout.CellAt(victim.transform.position.x, victim.transform.position.y, victim.transform.position.z)}" : ""));
             foreach (var m in squads[victim.team])
             {
                 var b = m.GetComponent<BunkerBot>();
@@ -362,6 +363,7 @@ namespace Bunker
                 var b = s.GetComponent<BunkerBot>();
                 if (b == null) continue;
                 Log($"brain {b.Status} | rooms seen {b.map.VisitedCount()} | hp {s.health:0} | kills {s.kills}{(s.Dead ? " | DEAD" : "")}");
+                if (!s.Dead) Log($"   body {s.callsign}: {b.Trace()}");
             }
         }
 
@@ -390,7 +392,7 @@ namespace Bunker
                     MatchTime += dt;
                     Flood(dt);
                     if (MatchTime >= MatchSeconds) TimeUp();
-                    if (simulation && Time.time > nextLog) { nextLog = Time.time + 30f; DumpBrains(); }
+                    if (simulation && Time.time > nextLog) { nextLog = Time.time + 30f; Log($"--- {MatchTime:0}s, water {WaterY:0.0} m"); DumpBrains(); }
                     break;
             }
             Water();
@@ -412,7 +414,8 @@ namespace Bunker
                 if (s.Dead) continue;
                 float depth = WaterY - s.transform.position.y;
                 s.speedScale = depth > 0.1f ? Mathf.Lerp(1f, 0.5f, Mathf.Clamp01(depth / 1.3f)) : 1f;
-                if (depth > 0.15f) s.Hurt((depth > 1.6f ? 12f : 2f + depth * 4f) * dt, "water");
+                // ankle deep drains you slowly; out of your depth it's drowning
+                if (depth > 0.15f) s.Hurt((depth > 1.5f ? 9f : depth > 0.6f ? 4.5f : 2f) * dt, "water");
             }
         }
 
