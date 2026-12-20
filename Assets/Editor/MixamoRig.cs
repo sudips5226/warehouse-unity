@@ -31,6 +31,19 @@ public static class MixamoRig
             Debug.LogWarning("[Trial] rig: the Mixamo T-pose skeleton could not be set up; moves keep their own");
             return;
         }
+        // the copy must come in at the same size as the move files (the moves carry the hips' height)
+        float want = HipsHeight(AssetDatabase.LoadAssetAtPath<GameObject>(src));
+        float have = HipsHeight(AssetDatabase.LoadAssetAtPath<GameObject>(Rig));
+        Debug.Log($"[Trial] rig: hips {have:0.000} m in the T-pose copy, {want:0.000} m in the move file");
+        if (want > 0f && have > 0f && (have / want > 1.5f || have / want < 0.67f))
+        {
+            var ri = (ModelImporter)AssetImporter.GetAtPath(Rig);
+            ri.globalScale *= want / have;
+            ri.SaveAndReimport();
+            avatar = AssetDatabase.LoadAllAssetsAtPath(Rig).OfType<Avatar>().FirstOrDefault();
+            Debug.Log($"[Trial] rig: resized the T-pose copy by {want / have:0.0000}; hips now {HipsHeight(AssetDatabase.LoadAssetAtPath<GameObject>(Rig)):0.000} m");
+            if (avatar == null || !avatar.isHuman || !avatar.isValid) { Debug.LogWarning("[Trial] rig: resized copy not valid"); return; }
+        }
         Check(avatar);
         int changed = 0;
         foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { Anims.TrimEnd('/') }))
@@ -48,6 +61,18 @@ public static class MixamoRig
         Debug.Log($"[Trial] rig: {changed} move files now use the shared Mixamo T-pose");
     }
 
+    /// How high the Mixamo hips sit in a model as imported (metres), from its own transforms.
+    static float HipsHeight(GameObject model)
+    {
+        if (model == null) return 0f;
+        var inst = (GameObject)Object.Instantiate(model);
+        inst.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        var hips = inst.GetComponentsInChildren<Transform>().FirstOrDefault(t => t.name.EndsWith("Hips"));
+        float y = hips != null ? hips.position.y : 0f;
+        Object.DestroyImmediate(inst);
+        return y;
+    }
+
     /// Logs the rig's pose: the legs should be straight and the arms out to the sides.
     static void Check(Avatar avatar)
     {
@@ -61,7 +86,7 @@ public static class MixamoRig
                                    B(HumanBodyBones.LeftFoot).position - B(HumanBodyBones.LeftLowerLeg).position);
         Vector3 arm = (B(HumanBodyBones.LeftLowerArm).position - B(HumanBodyBones.LeftUpperArm).position).normalized;
         Vector3 fore = (B(HumanBodyBones.LeftHand).position - B(HumanBodyBones.LeftLowerArm).position).normalized;
-        Debug.Log($"[Trial] rig: shared Mixamo pose has knee bend {knee:0} deg, left upper arm {arm:F2}, forearm {fore:F2}");
+        Debug.Log($"[Trial] rig: shared Mixamo pose has knee bend {knee:0} deg, left upper arm {arm:F2}, forearm {fore:F2}, hips {B(HumanBodyBones.Hips).position.y:0.000} m, human scale {a.humanScale:0.000}");
         Object.DestroyImmediate(inst);
     }
 }
