@@ -137,6 +137,60 @@ public static class TrialShots
                 s.anim.Update(1f / 60f);
                 float g = Knee(s.anim, true); gMin = Mathf.Min(gMin, g); gMax = Mathf.Max(gMax, g);
             }
+            // 4. the same, without the hand IK (to see whether holding the rifle changes the legs)
+            var ikRelay = s.anim.GetComponent<SoldierIK>();
+            if (ikRelay != null) ikRelay.enabled = false;
+            s.EditorPose(new Vector3(0, 0, speed), false, false, free ? 1f : 0f, 0f, null, 1f);
+            float nMin = 999, nMax = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                s.anim.Update(1f / 60f);
+                float g = Knee(s.anim, true); nMin = Mathf.Min(nMin, g); nMax = Mathf.Max(nMax, g);
+            }
+            // 5. a bare Rocketbox body with nothing but this clip playing (no blend trees, layers or IK)
+            var bareModel = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Soldier/soldier.fbx");
+            var bare = (GameObject)Object.Instantiate(bareModel, new Vector3(-30, 0, 30), Quaternion.identity);
+            var bareAnim = bare.GetComponent<Animator>();
+            if (bareAnim == null) bareAnim = bare.AddComponent<Animator>();
+            var tmp = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath("Assets/Generated/knee_" + file.Replace(" ", "_") + ".controller");
+            tmp.layers[0].stateMachine.AddState("clip").motion = clip;
+            bareAnim.runtimeAnimatorController = tmp;
+            bareAnim.applyRootMotion = false;
+            bareAnim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            bareAnim.Rebind();
+            float bMin = 999, bMax = 0;
+            for (int i = 0; i < 80; i++)
+            {
+                bareAnim.Update(1f / 60f);
+                if (i < 20) continue;
+                float g = Knee(bareAnim, true); bMin = Mathf.Min(bMin, g); bMax = Mathf.Max(bMax, g);
+            }
+            // 6. the Mixamo skeleton the same way
+            var src2 = (GameObject)Object.Instantiate(srcModel, new Vector3(-30, 0, -30), Quaternion.identity);
+            var src2Anim = src2.GetComponent<Animator>();
+            float mMin = 999, mMax = 0;
+            if (src2Anim != null)
+            {
+                src2Anim.runtimeAnimatorController = tmp;
+                src2Anim.applyRootMotion = false;
+                src2Anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                src2Anim.Rebind();
+                for (int i = 0; i < 80; i++)
+                {
+                    src2Anim.Update(1f / 60f);
+                    if (i < 20) continue;
+                    float g = Knee(src2Anim, true); mMin = Mathf.Min(mMin, g); mMax = Mathf.Max(mMax, g);
+                }
+            }
+            var hd = bareAnim.avatar != null ? bareAnim.avatar.humanDescription : default;
+            string limits = "";
+            if (bareAnim.avatar != null)
+                foreach (var hb in hd.human)
+                    if (hb.humanName == "LeftLowerLeg" || hb.humanName == "LeftUpperLeg")
+                        limits += $" {hb.humanName}={hb.boneName} default={hb.limit.useDefaultValues} min={hb.limit.min} max={hb.limit.max} center={hb.limit.center}";
+            Debug.Log($"[Trial] knee {file}: no hand IK {nMin:0}-{nMax:0}, bare Rocketbox {bMin:0}-{bMax:0}, bare Mixamo {mMin:0}-{mMax:0}, legStretch {hd.legStretch} upperLegTwist {hd.upperLegTwist} lowerLegTwist {hd.lowerLegTwist}{limits}");
+            Object.DestroyImmediate(bare);
+            Object.DestroyImmediate(src2);
             Debug.Log($"[Trial] knee {file}: Mixamo file {sMin:0}-{sMax:0} deg (avatar {(srcAnim != null ? srcAnim.isHuman.ToString() : "none")}), soldier from clip {dMin:0}-{dMax:0}, soldier in game {gMin:0}-{gMax:0}");
             Object.DestroyImmediate(src);
             Object.DestroyImmediate(s.gameObject);
