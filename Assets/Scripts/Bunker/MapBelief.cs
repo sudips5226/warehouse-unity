@@ -214,6 +214,19 @@ namespace Bunker
 
         public bool Visited(CellId c) => visitedAt[c.Index] >= 0f;
 
+        /// How much of the bunker's layout it still holds in its head (0..1): links it's sure about.
+        public float Known()
+        {
+            int n = 0, k = 0;
+            for (int i = 0; i < conf.Length; i++)
+            {
+                if (!Neighbour(FromIndex(i / Dirs), i % Dirs, out _)) continue;
+                n++;
+                if (Math.Abs(conf[i]) > 0.25f) k++;
+            }
+            return n > 0 ? k / (float)n : 0f;
+        }
+
         public int VisitedCount()
         {
             int n = 0;

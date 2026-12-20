@@ -74,20 +74,24 @@ jobs:
           buildName: Bunker
           allowDirtyBuild: true
 
-      - name: Play a bots-only match (no screen)
+      - name: Play bots-only matches (no screen)
         run: |
           sudo chown -R "$(id -u):$(id -g)" build 2>/dev/null || true
-          ls -la build/Linux || true
           chmod +x build/Linux/Bunker.x86_64
-          set +e
-          timeout 900 build/Linux/Bunker.x86_64 -batchmode -nographics -bunkerSim -logFile - > sim.log 2>&1
-          echo "player exited with $?"
-          set -e
-          wc -l sim.log
-          echo "================ BUNKER MATCH ================"
-          grep -a "\[Bunker\]" sim.log | sed 's/^.*\[Bunker\] //' | tail -600 || true
-          echo "================ ERRORS ================"
-          grep -a -i -B2 -A8 "exception\|error" sim.log | grep -v "Fallback handler" | head -150 || true
+          for i in 1 2 3; do
+            set +e
+            timeout 900 build/Linux/Bunker.x86_64 -batchmode -nographics -bunkerSim -logFile - > sim$i.log 2>&1
+            echo "match $i: player exited with $?"
+            set -e
+            echo "================ BUNKER MATCH $i ================"
+            if [ "$i" = "1" ]; then
+              grep -a "\[Bunker\]" sim$i.log | sed 's/^.*\[Bunker\] //' | tail -700 || true
+            else
+              grep -a "\[Bunker\]" sim$i.log | sed 's/^.*\[Bunker\] //' | grep -v "^brain\|^   body" | tail -200 || true
+            fi
+            echo "================ EXCEPTIONS $i ================"
+            grep -a -B2 -A10 "Exception" sim$i.log | head -80 || true
+          done
 
   android:
     needs: sim

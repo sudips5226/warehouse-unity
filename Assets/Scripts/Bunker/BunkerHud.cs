@@ -263,7 +263,7 @@ namespace Bunker
                     float scale = 1080f / Screen.height;
                     t.rectTransform.anchoredPosition = new Vector2(sp.x * scale, sp.y * scale);
                     t.fontSize = dist < 12f ? 22 : 18;
-                    t.text = $"<b><color={BunkerMatch.SquadHex[s.team]}>{s.callsign}</color></b>  <size=16>{b.p.archetype}, {b.p.TierName}</size>\n<i>{b.thought}</i>";
+                    t.text = $"<b><color={BunkerMatch.SquadHex[s.team]}>{s.callsign}</color></b>  <size=16>{b.p.archetype}, {b.p.TierName}, knows {b.knownMap * 100f:0}% of the map</size>\n<i>{b.thought}</i>";
                 }
             }
             for (int i = used; i < labels.Count; i++) labels[i].gameObject.SetActive(false);

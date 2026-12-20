@@ -368,7 +368,7 @@ namespace Bunker
             {
                 var b = s.GetComponent<BunkerBot>();
                 if (b == null) continue;
-                Log($"brain {b.Status} | rooms seen {b.map.VisitedCount()} | hp {s.health:0} | kills {s.kills}{(s.Dead ? " | DEAD" : "")}");
+                Log($"brain {b.Status} | rooms seen {b.map.VisitedCount()} | knows {b.map.Known() * 100f:0}% of the map | hp {s.health:0} | kills {s.kills}{(s.Dead ? " | DEAD" : "")}");
                 if (!s.Dead) Log($"   body {s.callsign}: {b.Trace()}");
             }
         }

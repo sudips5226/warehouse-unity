@@ -19,6 +19,8 @@ namespace Bunker
         public Personality p;
         public MapBelief map;
         public string thought = "";
+        public float knownMap;      // how much of the layout it holds in its head, refreshed every couple of seconds
+        float knownAt;
         public Goal goal = Goal.Wait;
 
         public enum Goal { Wait, Explore, GetKey, Escape, Escort, HuntKey, Ambush, Investigate, Regroup, Retreat, Heal, FleeWater, Fight }
@@ -314,6 +316,7 @@ namespace Bunker
 
         void Think()
         {
+            if (Time.time - knownAt > 2f) { knownAt = Time.time; knownMap = map.Known(); }
             // pick the enemy to deal with: someone visible, the key carrier first, then whoever hurt me, then the closest
             target = null;
             float best = -1f;
