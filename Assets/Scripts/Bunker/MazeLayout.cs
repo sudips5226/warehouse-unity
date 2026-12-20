@@ -341,11 +341,16 @@ namespace Bunker
 
         void PlaceKeyAndExit()
         {
-            // the key: somewhere in the middle 3 x 3 rooms of the middle level, not on a stair
-            for (int tries = 0; tries < 50; tries++)
+            // the key: any room of the middle level that isn't a stair room and is at least two rooms from
+            // where the stairs from level 1 come up, so nobody can grab it the moment they climb
+            for (int tries = 0; tries < 200; tries++)
             {
-                var c = new CellId(1, rng.Next(2, 5), rng.Next(2, 5));
-                if (HasStair(c) && tries < 40) continue;
+                var c = new CellId(1, rng.Next(0, Size), rng.Next(0, Size));
+                if (HasStair(c)) continue;
+                bool nearStairTop = false;
+                foreach (var st in stairs)
+                    if (st.bottom.l == 0 && Math.Abs(st.bottom.x - c.x) + Math.Abs(st.bottom.y - c.y) < 2) nearStairTop = true;
+                if (nearStairTop && tries < 150) continue;
                 keyCell = c;
                 break;
             }

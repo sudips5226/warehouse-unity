@@ -6,7 +6,7 @@ underground military bunker that is a new random maze every match.
 - **The bunker**: 3 levels of 7 x 7 rooms (10 m each), doorways, a few open halls, 2 or 3 stairs up from every
   level. Squads start in the corners of the bottom level; the blast door is on an outer wall of the top level.
 - **The map**: shown for 10 seconds before the match (all three levels, your start, the stairs, the blast door),
-  then hidden for the whole match. The key isn't shown; everyone is told it is near the middle of level 2.
+  then hidden for the whole match. The key isn't shown; everyone only knows it is somewhere on level 2, never right by a stair from level 1.
 - **The key**: locked to a stand; whoever stands at it for 3 seconds pries it loose (a loud scrape), and every squad is told. The carrier stands at the blast door
   for 5 seconds to unlock it (loud), and their squad wins. Or win by being the last squad standing.
 - **Water**: rises from minute 4; by minute 8 the bottom half is under water. Standing in water drains health.

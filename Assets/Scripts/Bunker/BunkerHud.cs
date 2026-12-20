@@ -186,7 +186,7 @@ namespace Bunker
             preview = Img(root, new Color(0.02f, 0.025f, 0.03f, 0.93f)).rectTransform;
             Fill(preview);
             int mySquad = me != null ? me.team : 0;
-            string[] names = { "LEVEL 1  (you start here)", "LEVEL 2  (key: near the middle)", "LEVEL 3  (blast door)" };
+            string[] names = { "LEVEL 1  (you start here)", "LEVEL 2  (the key is here somewhere)", "LEVEL 3  (blast door)" };
             for (int l = 0; l < MazeLayout.Levels; l++)
             {
                 var go = new GameObject("map " + l, typeof(RectTransform));

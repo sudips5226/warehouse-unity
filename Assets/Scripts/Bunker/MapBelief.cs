@@ -104,8 +104,9 @@ namespace Bunker
                 exitGuess = new CellId(e.l, nx, ny);
                 exitConf = 0.3f;
             }
-            // the key isn't on the map; everyone was told "somewhere near the middle of level 2"
-            keyGuess = new CellId(1, 3, 3);
+            // the key isn't on the map; everyone knows only "somewhere on level 2", so each bot has its own
+            // first hunch of where to look
+            keyGuess = new CellId(1, r.Next(1, MazeLayout.Size - 1), r.Next(1, MazeLayout.Size - 1));
             keyConf = 0.3f;
         }
 

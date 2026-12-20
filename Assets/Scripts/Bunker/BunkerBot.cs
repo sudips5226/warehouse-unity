@@ -483,7 +483,7 @@ namespace Bunker
                     Say(p.aggression > 0.7f ? "Quiet down here. Let's go find someone." : p.curiosity > 0.7f ? "Rooms I haven't seen yet. Let's look." : p.caution > 0.7f ? "Slow. Check every doorway." : "Keep moving.");
                     break;
                 case Goal.GetKey:
-                    Say(keySeen ? "Going for the key." : p.greed > 0.7f ? "The key's near the middle of level 2. I want it." : "Let's see if the key's in the middle.");
+                    Say(keySeen ? "Going for the key." : p.greed > 0.7f ? "The key's somewhere on level 2. I want it." : "Let's look for the key on level 2.");
                     break;
                 case Goal.Escape:
                     Say(map.exitConf > 0.6f ? "I've got the key. Straight to the blast door." : "I've got the key... the door was up top, on the edge. I think.");
@@ -598,13 +598,13 @@ namespace Bunker
 
         void NextKeyGuess()
         {
-            // search the middle of level 2, closest rooms it hasn't been in first
+            // search level 2, closest rooms it hasn't been in first
             var costs = Costs();
             var dist = map.Search(cell, costs, out _);
             float best = float.MaxValue;
             var pick = map.keyGuess;
-            for (int x = 2; x <= 4; x++)
-                for (int y = 2; y <= 4; y++)
+            for (int x = 0; x < MazeLayout.Size; x++)
+                for (int y = 0; y < MazeLayout.Size; y++)
                 {
                     var c = new CellId(1, x, y);
                     if (map.Visited(c)) continue;
