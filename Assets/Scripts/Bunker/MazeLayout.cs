@@ -53,8 +53,8 @@ namespace Bunker
         public const int Levels = 3, Size = 7, Squads = 4;
         public const float Cell = 10f, LevelHeight = 4.5f, SlabThick = 0.4f, WallThick = 0.4f;
         public const float DoorOffset = 3f, DoorWidth = 2.2f, DoorHeight = 2.4f;
-        // stairs: a ramp in the middle strip of the room, 3 m wide, from 4.5 m on one side to 3 m on the other
-        public const float StairHalfWidth = 1.5f, StairLow = 4.5f, StairHigh = 3f;
+        // stairs: a ramp in the middle strip of the room, 3 m wide, from 3.5 m on one side of the centre to 3 m on the other
+        public const float StairHalfWidth = 1.5f, StairLow = 3.5f, StairHigh = 3f;
 
         public readonly int seed;
         // east[l, x, y]: between (x, y) and (x + 1, y); north[l, x, y]: between (x, y) and (x, y + 1)
@@ -68,6 +68,7 @@ namespace Bunker
         public int exitSide;          // 0 east, 1 north, 2 west, 3 south: the outer wall with the blast door
         public readonly List<TrapSpot> traps = new List<TrapSpot>();
         public readonly List<(CellId cell, float lx, float lz)> medkits = new List<(CellId, float, float)>();
+        public readonly List<(CellId cell, float lx, float lz, int gun)> guns = new List<(CellId, float, float, int)>();   // gun: 1 SMG, 2 marksman, 3 shotgun
         public readonly List<(CellId cell, float lx, float lz, int kind)> lamps = new List<(CellId, float, float, int)>();   // kind 0 red emergency, 1 working white, 2 flickering white
         public readonly List<(CellId cell, float lx, float lz, float yaw, int kind)> props = new List<(CellId, float, float, float, int)>();   // kind 0 crate, 1 crate stack, 2 barrel, 3 locker, 4 barrier
 
@@ -83,6 +84,7 @@ namespace Bunker
             PlaceKeyAndExit();
             PlaceTraps();
             PlaceMedkits();
+            PlaceGuns();
             PlaceLamps();
             PlaceProps();
         }
@@ -376,6 +378,26 @@ namespace Bunker
                     foreach (var t in traps) if (t.cell == c) dup = true;
                     if (dup) continue;
                     medkits.Add((c, 3.9f, -3.9f));
+                    break;
+                }
+            }
+        }
+
+        /// A few gun cases to swap your gun for another kind: two of each of SMG, marksman rifle, shotgun.
+        void PlaceGuns()
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                for (int tries = 0; tries < 30; tries++)
+                {
+                    var c = new CellId(rng.Next(Levels), rng.Next(Size), rng.Next(Size));
+                    if (IsStart(c) || c == keyCell || HasStair(c)) continue;
+                    bool dup = false;
+                    foreach (var g in guns) if (g.cell == c) dup = true;
+                    foreach (var m in medkits) if (m.cell == c) dup = true;
+                    foreach (var t in traps) if (t.cell == c) dup = true;
+                    if (dup) continue;
+                    guns.Add((c, -3.9f, 3.9f, 1 + i % 3));
                     break;
                 }
             }

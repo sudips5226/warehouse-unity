@@ -52,6 +52,36 @@ public class Soldier : MonoBehaviour
     public float LastShotTime => lastShot;
     public bool HasKey => Bunker.BunkerMatch.I != null && Bunker.BunkerMatch.I.world != null && Bunker.BunkerMatch.I.world.key != null && Bunker.BunkerMatch.I.world.key.holder == this;
     public const float LimpBelow = 10f;
+
+    // ---- guns (the bunker has a few; the warehouse uses the rifle) ----
+    public enum Gun { Rifle, Smg, Marksman, Shotgun }
+    public struct GunStats
+    {
+        public string name;
+        public float interval, damage, hipSpread, aimSpread, reload, falloff;
+        public int mag, pellets;
+    }
+    public static GunStats Stats(Gun g)
+    {
+        switch (g)
+        {
+            case Gun.Smg: return new GunStats { name = "SMG", interval = 0.066f, damage = 15f, hipSpread = 1.9f, aimSpread = 0.6f, reload = 1.9f, falloff = 22f, mag = 35, pellets = 1 };
+            case Gun.Marksman: return new GunStats { name = "MARKSMAN", interval = 0.32f, damage = 46f, hipSpread = 2.2f, aimSpread = 0.08f, reload = 2.6f, falloff = 80f, mag = 12, pellets = 1 };
+            case Gun.Shotgun: return new GunStats { name = "SHOTGUN", interval = 0.85f, damage = 13f, hipSpread = 3.6f, aimSpread = 3.0f, reload = 3.0f, falloff = 10f, mag = 6, pellets = 9 };
+            default: return new GunStats { name = "RIFLE", interval = 0.09f, damage = 20f, hipSpread = 1.4f, aimSpread = 0.25f, reload = 2.2f, falloff = 45f, mag = 30, pellets = 1 };
+        }
+    }
+    public Gun gunKind = Gun.Rifle;
+    public GunStats G => Stats(gunKind);
+    public int Mag => G.mag;
+
+    /// Swap to another gun (a full magazine of it).
+    public void TakeGun(Gun g)
+    {
+        gunKind = g;
+        ammo = Stats(g).mag;
+        reloadLeft = 0f;
+    }
     public bool Limping => !Dead && health < LimpBelow;
 
     // speeds that match the Mixamo moves, so feet don't slide (measured from the clips)
@@ -195,10 +225,10 @@ public class Soldier : MonoBehaviour
         if (reloadLeft > 0f)
         {
             reloadLeft -= dt;
-            if (reloadLeft <= 0f) ammo = MagSize;
+            if (reloadLeft <= 0f) ammo = Mag;
         }
         if (throwLeft > 0f) throwLeft -= dt;
-        if (wantFire && !Reloading && throwLeft <= 0f && Time.time - lastShot >= ShotInterval && Time.time > proneSwitch)
+        if (wantFire && !Reloading && throwLeft <= 0f && Time.time - lastShot >= G.interval && Time.time > proneSwitch)
         {
             if (ammo > 0) Shoot();
             else Reload();
@@ -313,40 +343,46 @@ public class Soldier : MonoBehaviour
         lastShot = Time.time;
         combatUntil = Time.time + 1.2f;
         ammo--;
-        kick = Mathf.Min(1f, kick + 0.35f);
+        var g = G;
+        kick = Mathf.Min(1f, kick + (gunKind == Gun.Shotgun || gunKind == Gun.Marksman ? 0.8f : 0.35f));
         Vector3 from = muzzle.position;
         Vector3 to = hasAimPoint ? aimPoint : from + gun.forward * 100f;
-        Vector3 dir = (to - from).normalized;
-        float spread = (wantAim ? 0.25f : 1.4f) + velocity.magnitude * 0.35f;
+        Vector3 aimDir = (to - from).normalized;
+        float spread = (wantAim ? g.aimSpread : g.hipSpread) + velocity.magnitude * 0.35f;
         if (Crouched || Prone) spread *= 0.7f;
         spread *= 1f + 0.11f * flinch;                 // a hit shakes your aim: about 10% less accurate for a moment
-        dir = Quaternion.Euler(Random.Range(-spread, spread), Random.Range(-spread, spread), 0) * dir;
-        Vector3 end = from + dir * 120f;
-        if (Physics.Raycast(from, dir, out var hit, 120f, ~0, QueryTriggerInteraction.Ignore))
+        Vector3 end = from + aimDir * 120f;
+        for (int p = 0; p < g.pellets; p++)
         {
-            end = hit.point;
-            var trap = hit.collider.GetComponentInParent<Bunker.Trap>();
-            if (trap != null) trap.Shot(this);
-            var other = hit.collider.GetComponentInParent<Soldier>();
-            if (other != null && other != this)
+            Vector3 dir = Quaternion.Euler(Random.Range(-spread, spread), Random.Range(-spread, spread), 0) * aimDir;
+            Vector3 hitEnd = from + dir * 120f;
+            if (Physics.Raycast(from, dir, out var hit, 120f, ~0, QueryTriggerInteraction.Ignore))
             {
-                bool headshot = hit.point.y > other.transform.position.y + other.cc.height * 0.86f;
-                float dmg = headshot ? 40f : 20f;
-                float dist = Vector3.Distance(from, hit.point);
-                if (dist > 45f) dmg *= Mathf.Lerp(1f, 0.7f, (dist - 45f) / 45f);
-                other.TakeHit(dmg, this, headshot);
-                Fx.I.Blood(hit.point, hit.normal);
+                hitEnd = hit.point;
+                var trap = hit.collider.GetComponentInParent<Bunker.Trap>();
+                if (trap != null) trap.Shot(this);
+                var other = hit.collider.GetComponentInParent<Soldier>();
+                if (other != null && other != this)
+                {
+                    bool headshot = hit.point.y > other.transform.position.y + other.cc.height * 0.86f;
+                    float dmg = headshot ? g.damage * 2f : g.damage;
+                    float dist = Vector3.Distance(from, hit.point);
+                    if (dist > g.falloff) dmg *= Mathf.Lerp(1f, 0.6f, (dist - g.falloff) / g.falloff);
+                    other.TakeHit(dmg, this, headshot);
+                    Fx.I.Blood(hit.point, hit.normal);
+                }
+                else Fx.I.Impact(hit.point, hit.normal);
             }
-            else Fx.I.Impact(hit.point, hit.normal);
+            if (p == 0) end = hitEnd;
         }
         Fx.I.Shot(this, muzzle, end);
-        if (Bunker.BunkerMatch.I != null) Bunker.SoundBus.Emit(from, 60f, Bunker.SoundKind.Gunshot, this);
+        if (Bunker.BunkerMatch.I != null) Bunker.SoundBus.Emit(from, gunKind == Gun.Smg ? 50f : 65f, Bunker.SoundKind.Gunshot, this);
     }
 
     public void Reload()
     {
-        if (Reloading || ammo >= MagSize || Dead) return;
-        reloadLeft = ReloadTime;
+        if (Reloading || ammo >= Mag || Dead) return;
+        reloadLeft = G.reload;
         anim.SetTrigger(ReloadP);
         Fx.I.Play(Fx.I.magOut, transform.position, 0.6f);
         if (Bunker.BunkerMatch.I != null) Bunker.SoundBus.Emit(transform.position, 7f, Bunker.SoundKind.Reload, this);
@@ -423,7 +459,7 @@ public class Soldier : MonoBehaviour
         Dead = false;
         protectedUntil = Time.time + 3f;
         health = 100f;
-        ammo = MagSize;
+        ammo = Mag;
         reloadLeft = throwLeft = 0f;
         Prone = Crouched = false;
         velocity = Vector3.zero;

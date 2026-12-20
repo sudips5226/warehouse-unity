@@ -79,7 +79,11 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" build 2>/dev/null || true
           ls -la build/Linux || true
           chmod +x build/Linux/Bunker.x86_64
-          timeout 900 build/Linux/Bunker.x86_64 -batchmode -nographics -bunkerSim -logFile sim.log || echo "player exited with $?"
+          set +e
+          timeout 900 build/Linux/Bunker.x86_64 -batchmode -nographics -bunkerSim -logFile - > sim.log 2>&1
+          echo "player exited with $?"
+          set -e
+          wc -l sim.log
           echo "================ BUNKER MATCH ================"
           grep -a "\[Bunker\]" sim.log | sed 's/^.*\[Bunker\] //' | tail -600 || true
           echo "================ ERRORS ================"

@@ -347,6 +347,43 @@ namespace Bunker
         }
     }
 
+    /// A case with a different gun: walk up and swap yours for it (bots swap for the kind they like).
+    public class GunCase : MonoBehaviour
+    {
+        public Soldier.Gun kind;
+        public CellId cell;
+        float lastSwap;
+
+        public bool Near(Soldier s)
+        {
+            Vector3 d = s.transform.position - transform.position;
+            return Mathf.Abs(d.y) < 1f && new Vector2(d.x, d.z).magnitude < 1.4f;
+        }
+
+        /// Takes the gun and leaves yours in the case.
+        public void Swap(Soldier s)
+        {
+            if (Time.time - lastSwap < 1f || s.gunKind == kind) return;
+            lastSwap = Time.time;
+            var mine = s.gunKind;
+            s.TakeGun(kind);
+            kind = mine;
+            Fx.I.Play(Fx.I.magIn, transform.position, 0.7f);
+        }
+
+        void Update()
+        {
+            var bus = BunkerMatch.I;
+            if (bus == null || !bus.Running) return;
+            foreach (var s in Game.I.soldiers)
+            {
+                if (s.Dead || s.isPlayer || !Near(s)) continue;
+                var b = s.GetComponent<BunkerBot>();
+                if (b != null && b.Prefers(kind) && !b.Prefers(s.gunKind)) { Swap(s); b.SayGun(kind); }
+            }
+        }
+    }
+
     /// Old lamps: fluorescent tubes that blink out now and then, and emergency lights that pulse.
     public class Flicker : MonoBehaviour
     {

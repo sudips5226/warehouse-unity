@@ -111,6 +111,9 @@ namespace Bunker
         Image tint;
         readonly List<Text> labels = new List<Text>();
         AudioSource breath;
+        GameObject swapBtn;
+        Text swapText;
+        GunCase swapCase;
 
         public static BunkerHud Create(BunkerMatch m, Soldier me)
         {
@@ -154,6 +157,12 @@ namespace Bunker
             BuildPreview();
             if (me != null)
             {
+                var b = Btn(root, "SWAP", new Vector2(-330, -330), new Color(0.85f, 0.65f, 0.2f, 0.85f), () => { if (swapCase != null) swapCase.Swap(me); });
+                swapBtn = b.gameObject;
+                swapText = b.GetComponentInChildren<Text>();
+                ((RectTransform)swapBtn.transform).sizeDelta = new Vector2(360, 90);
+                swapText.fontSize = 30;
+                swapBtn.SetActive(false);
                 breath = gameObject.AddComponent<AudioSource>();
                 breath.clip = SoundSynth.Breath;
                 breath.loop = true;
@@ -219,6 +228,7 @@ namespace Bunker
             if (hud == null && me != null) hud = FindAnyObjectByType<Hud>();
             Labels();
             Tints();
+            SwapPrompt();
         }
 
         void Labels()
@@ -247,6 +257,23 @@ namespace Bunker
                 }
             }
             for (int i = used; i < labels.Count; i++) labels[i].gameObject.SetActive(false);
+        }
+
+        void SwapPrompt()
+        {
+            if (me == null || swapBtn == null) return;
+            swapCase = null;
+            if (!me.Dead && match.Running)
+                foreach (var g in match.world.guns)
+                    if (g.kind != me.gunKind && g.Near(me)) { swapCase = g; break; }
+            swapBtn.SetActive(swapCase != null);
+            if (swapCase != null)
+            {
+                swapText.text = $"TAKE THE {Soldier.Stats(swapCase.kind).name}";
+#if UNITY_EDITOR || UNITY_STANDALONE
+                if (Input.GetKeyDown(KeyCode.X)) swapCase.Swap(me);
+#endif
+            }
         }
 
         void Tints()
@@ -304,7 +331,7 @@ namespace Bunker
             return t;
         }
 
-        void Btn(Transform parent, string text, Vector2 pos, Color color, UnityEngine.Events.UnityAction onClick)
+        Button Btn(Transform parent, string text, Vector2 pos, Color color, UnityEngine.Events.UnityAction onClick)
         {
             var img = Img(parent, color);
             var rt = img.rectTransform;
@@ -316,6 +343,7 @@ namespace Bunker
             b.onClick.AddListener(onClick);
             var t = Label(rt, text, 44, Vector2.zero, Color.white, TextAnchor.MiddleCenter);
             t.rectTransform.sizeDelta = new Vector2(400, 110);
+            return b;
         }
     }
 }

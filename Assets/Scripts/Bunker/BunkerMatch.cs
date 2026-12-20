@@ -140,7 +140,10 @@ namespace Bunker
                         belief.Memorize(pers, start, rng);
                         var bot = sol.gameObject.AddComponent<BunkerBot>();
                         bot.Init(pers, belief, this);
-                        Log($"{sol.callsign} squad {SquadNames[s]}: {pers.archetype} ({pers.TierName}) - {pers.Summary()}; memory {pers.memory:0.00}");
+                        // most start with the rifle; some bring the gun they like
+                        var fav = bot.Favourite();
+                        if (fav != Soldier.Gun.Rifle && rng.NextDouble() < 0.5) sol.TakeGun(fav);
+                        Log($"{sol.callsign} squad {SquadNames[s]}: {pers.archetype} ({pers.TierName}) - {pers.Summary()}; memory {pers.memory:0.00}; {sol.G.name}");
                     }
                     Game.I.soldiers.Add(sol);
                     squads[s].Add(sol);

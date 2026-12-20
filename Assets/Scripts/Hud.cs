@@ -355,7 +355,7 @@ public class Hud : MonoBehaviour
             viewLabel.text = viewLevel == 0 ? "VIEW\nBACK" : viewLevel == 1 ? "VIEW\nSIDE" : "VIEW\nFRONT";
         }
 
-        ammoText.text = (me.Reloading ? "RELOAD" : $"{me.ammo} / {Soldier.MagSize}") + (me.grenades >= 0 ? $"\n<size=28>GRENADES {me.grenades}</size>" : "");
+        ammoText.text = (me.Reloading ? "RELOAD" : $"{me.ammo} / {me.Mag}") + (Bunker.BunkerMatch.I != null ? $"  <size=26>{me.G.name}</size>" : "") + (me.grenades >= 0 ? $"\n<size=28>GRENADES {me.grenades}</size>" : "");
         ammoText.supportRichText = true;
         healthFill.fillAmount = me.health / 100f;
         healthFill.color = me.health > 30 ? new Color(0.92f, 0.92f, 0.9f, 0.9f) : new Color(0.95f, 0.3f, 0.25f, 0.95f);

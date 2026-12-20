@@ -63,9 +63,10 @@ public class PlayerDriver : MonoBehaviour
 #else
         bool mouseFire = false;
 #endif
+        if (Game.I.Waiting && Game.I.bunker != null) { stick = Vector2.zero; mouseFire = false; }   // the map is up: stand still
         me.moveInput = stick;
         me.wantSprint = hud.Sprinting || stick.magnitude > 0.97f && stick.y > 0.85f;
-        me.wantFire = hud.Firing || mouseFire;
+        me.wantFire = (hud.Firing || mouseFire) && !(Game.I.Waiting && Game.I.bunker != null);
         me.wantAim = hud.Aiming;
         me.aimYaw = yaw;
         me.aimPitch = pitch;

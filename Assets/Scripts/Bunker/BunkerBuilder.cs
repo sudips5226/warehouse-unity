@@ -16,6 +16,7 @@ namespace Bunker
         public KeyItem key;
         public readonly List<Trap> traps = new List<Trap>();
         public readonly List<Medkit> medkits = new List<Medkit>();
+        public readonly List<GunCase> guns = new List<GunCase>();
         public readonly List<(CellId cell, Vector3 pos)> cover = new List<(CellId, Vector3)>();
 
         public static Vector3 At(CellId c, float lx, float lz, float up = 0f)
@@ -90,6 +91,7 @@ namespace Bunker
             Door(m, w);
             foreach (var t in m.traps) w.traps.Add(TrapAt(m, w, t));
             foreach (var med in m.medkits) w.medkits.Add(MedkitAt(w, med.cell, med.lx, med.lz));
+            foreach (var g in m.guns) w.guns.Add(GunCaseAt(w, g.cell, g.lx, g.lz, (Soldier.Gun)g.gun));
             return w;
         }
 
@@ -678,6 +680,35 @@ namespace Bunker
                 }
             }
             return trap;
+        }
+
+        /// An open steel case with a gun lying on it (the gun is a simple stand-in shape for now).
+        static GunCase GunCaseAt(BunkerWorld w, CellId c, float lx, float lz, Soldier.Gun kind)
+        {
+            var go = new GameObject("Gun case");
+            go.transform.SetParent(w.levelRoots[c.l], false);
+            go.transform.position = BunkerWorld.At(c, lx, lz, 0);
+            var k = new MeshKit();
+            k.Box(kit.locker, new Vector3(0, 0.2f, 0), new Vector3(1.1f, 0.4f, 0.5f), 1f);
+            k.Box(kit.hazard, new Vector3(0, 0.405f, -0.22f), new Vector3(1.1f, 0.01f, 0.05f), 0.4f);
+            k.Flush(go.transform, "case");
+            var gunRoot = new GameObject("gun").transform;
+            gunRoot.SetParent(go.transform, false);
+            var gk = new MeshKit();
+            float len = kind == Soldier.Gun.Smg ? 0.6f : kind == Soldier.Gun.Marksman ? 1.05f : 0.9f;
+            gk.Box(kit.lampHousing, new Vector3(0, 0.46f, 0), new Vector3(len, 0.07f, 0.06f), 0.5f);
+            gk.Box(kit.lampHousing, new Vector3(-len * 0.3f, 0.45f, 0), new Vector3(0.25f, 0.1f, 0.05f), 0.5f);
+            gk.Box(kit.lampHousing, new Vector3(len * 0.05f, 0.42f, 0), new Vector3(0.05f, 0.12f, 0.04f), 0.5f);
+            if (kind == Soldier.Gun.Marksman) gk.Cylinder(kit.steel, new Vector3(0.05f, 0.53f, 0), 0.03f, 0.3f, Vector3.right, 8);
+            if (kind == Soldier.Gun.Shotgun) gk.Cylinder(kit.rust, new Vector3(len * 0.2f, 0.45f, 0), 0.03f, len * 0.5f, Vector3.right, 8);
+            gk.Flush(gunRoot, "gun");
+            var col = go.AddComponent<BoxCollider>();
+            col.center = new Vector3(0, 0.2f, 0);
+            col.size = new Vector3(1.1f, 0.4f, 0.5f);
+            var gc = go.AddComponent<GunCase>();
+            gc.kind = kind;
+            gc.cell = c;
+            return gc;
         }
 
         static Medkit MedkitAt(BunkerWorld w, CellId c, float lx, float lz)

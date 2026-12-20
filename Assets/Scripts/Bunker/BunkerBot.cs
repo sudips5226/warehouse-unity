@@ -42,6 +42,7 @@ namespace Bunker
         readonly List<Heard> heard = new List<Heard>();
         readonly HashSet<Trap> knownTraps = new HashSet<Trap>();
         readonly HashSet<Medkit> knownMedkits = new HashSet<Medkit>();
+        readonly HashSet<GunCase> knownGuns = new HashSet<GunCase>();
         readonly Dictionary<Soldier, float> grudge = new Dictionary<Soldier, float>();
         Vector3 keySeenAt;
         bool keySeen;
@@ -63,7 +64,6 @@ namespace Bunker
         float navAt = -100f;
         Vector3 lastPos;
         float stuckFor;
-        int searchStep;
 
         // ---- fighting ----
         Soldier target;
@@ -141,6 +141,8 @@ namespace Bunker
             foreach (var mk in match.world.medkits)
                 if (!mk.used && MazeLayout.CellAt(mk.transform.position.x, mk.transform.position.y, mk.transform.position.z) == c && knownMedkits.Add(mk) && me.health < 70f)
                     Say($"A medkit here. Good to know.");
+            foreach (var gc in match.world.guns)
+                if (gc.cell == c && knownGuns.Add(gc) && Prefers(gc.kind) && !Prefers(me.gunKind)) Say($"A {Soldier.Stats(gc.kind).name} in that case. Mine.");
             if (!first && c.l != was.l && Random.value < p.chatter * 0.5f)
                 Callout(c.l > was.l ? $"Going up to level {c.l + 1}." : $"Down to level {c.l + 1}.");
         }
@@ -326,7 +328,7 @@ namespace Bunker
                 if (s > best) { best = s; target = c.who; }
             }
             if (target != null && (me.ammo == 0 || (me.ammo < 10 && !contacts[target].visible && Random.value < 0.5f))) me.Reload();
-            else if (target == null && me.ammo < Soldier.MagSize * (0.4f + p.discipline * 0.5f)) me.Reload();
+            else if (target == null && me.ammo < me.Mag * (0.4f + p.discipline * 0.5f)) me.Reload();
 
             // was I just hurt? remember who
             if (Time.time - me.lastHitTime < 0.6f && me.lastAttacker != null)
@@ -454,7 +456,6 @@ namespace Bunker
             goalSince = Time.time;
             hasDest = false;
             routeAt = -100f;
-            searchStep = 0;
             switch (g)
             {
                 case Goal.Explore:
@@ -503,7 +504,12 @@ namespace Bunker
         {
             switch (goal)
             {
-                case Goal.Explore: if (!hasDest || Arrived(4f)) PickFrontier(-1); break;
+                case Goal.Explore:
+                    if (!Prefers(me.gunKind))
+                        foreach (var gc in knownGuns)
+                            if (Prefers(gc.kind) && Vector3.Distance(gc.transform.position, transform.position) < 25f) { Dest(gc.transform.position); return; }
+                    if (!hasDest || Arrived(4f)) PickFrontier(-1);
+                    break;
                 case Goal.GetKey:
                     if (keySeen && match.world.key.Loose) Dest(match.world.key.transform.position);
                     else if (!hasDest || Arrived(3f))
@@ -1054,6 +1060,19 @@ namespace Bunker
             if (p.greed > 0.6f) Say("Someone took the key! Not for long.");
             else if (p.caution > 0.7f) Say("They've got the key... they'll be desperate now.");
         }
+
+        /// The kind of gun this bot likes: brawlers want close range, the patient and steady want a marksman rifle.
+        public Soldier.Gun Favourite()
+        {
+            if (p.aggression > 0.8f && p.caution < 0.35f) return Soldier.Gun.Shotgun;
+            if (p.aggression > 0.65f) return Soldier.Gun.Smg;
+            if (p.patience > 0.65f && p.aim > 0.45f) return Soldier.Gun.Marksman;
+            return Soldier.Gun.Rifle;
+        }
+
+        public bool Prefers(Soldier.Gun g) => g == Favourite();
+
+        public void SayGun(Soldier.Gun g) => Say($"{Soldier.Stats(g).name}. That's more like it.");
 
         public string Status => $"{me.callsign} [{p.archetype}, {p.TierName}] {goal}: {thought}";
     }
