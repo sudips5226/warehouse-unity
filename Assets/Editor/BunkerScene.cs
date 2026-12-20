@@ -274,7 +274,7 @@ public static class BunkerScene
                 li.transform.SetParent(s.gun, false);
                 li.transform.localPosition = new Vector3(0.03f, 0.02f, 0.45f);
                 li.type = LightType.Spot;
-                li.range = 32f; li.spotAngle = 56f; li.innerSpotAngle = 22f; li.intensity = 140f;
+                li.range = 32f; li.spotAngle = 58f; li.innerSpotAngle = 30f; li.intensity = 85f;
                 li.color = new Color(1f, 0.95f, 0.85f);
             }
             return s;

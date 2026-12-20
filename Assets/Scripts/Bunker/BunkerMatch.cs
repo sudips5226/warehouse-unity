@@ -166,9 +166,9 @@ namespace Bunker
             var li = go.AddComponent<Light>();
             li.type = LightType.Spot;
             li.range = 32f;
-            li.spotAngle = 56f;
-            li.innerSpotAngle = 22f;
-            li.intensity = s.isPlayer ? 140f : 100f;
+            li.spotAngle = 58f;
+            li.innerSpotAngle = 30f;
+            li.intensity = s.isPlayer ? 85f : 65f;
             li.color = new Color(1f, 0.95f, 0.85f);
             li.shadows = LightShadows.None;
             li.renderMode = LightRenderMode.ForcePixel;

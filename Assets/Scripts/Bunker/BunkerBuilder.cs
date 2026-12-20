@@ -187,6 +187,8 @@ namespace Bunker
                     var c = new CellId(l, x, y);
                     if (rng.NextDouble() < 0.45) Pipes(c);
                     if (rng.NextDouble() < 0.25) Cables(c);
+                    Debris(c);
+                    if (rng.NextDouble() < 0.35) WallBox(m, c);
                 }
             foreach (var lamp in m.lamps)
                 if (lamp.cell.l == l) LampFixture(w, lamp.cell, lamp.lx, lamp.lz, lamp.kind);
@@ -401,6 +403,44 @@ namespace Bunker
             mk.Cylinder(kit.pipe, (a + b) * 0.5f + new Vector3(0, -0.3f, 0.05f), r * 0.6f, C, Vector3.right, 8, 1f);
             for (int i = -1; i <= 1; i++)
                 mk.Box(kit.steel, BunkerWorld.At(c, i * 3.3f, -C * 0.5f + T * 0.5f + 0.12f, y + 0.18f), new Vector3(0.06f, 0.5f, 0.3f));
+        }
+
+        /// Bits of concrete, a few loose bricks and old papers on the floor (looks only, nothing to trip on).
+        static void Debris(CellId c)
+        {
+            int n = rng.Next(2, 7);
+            for (int i = 0; i < n; i++)
+            {
+                float x = (float)(rng.NextDouble() * 8 - 4), z = (float)(rng.NextDouble() * 8 - 4);
+                if (Mathf.Abs(z) < MazeLayout.StairHalfWidth + 0.3f && rng.NextDouble() < 0.7) continue;
+                var p = BunkerWorld.At(c, x, z, 0.04f);
+                var rot = Quaternion.Euler((float)rng.NextDouble() * 20, (float)rng.NextDouble() * 360, (float)rng.NextDouble() * 20);
+                float s = 0.08f + (float)rng.NextDouble() * 0.18f;
+                if (rng.NextDouble() < 0.3) mk.Box(kit.medkit, p - Vector3.up * 0.035f, new Vector3(0.21f, 0.004f, 0.3f), Quaternion.Euler(0, (float)rng.NextDouble() * 360, 0), 1f);   // paper
+                else mk.Box(kit.ceiling, p, new Vector3(s, s * 0.6f, s * 0.9f), rot, 1f);
+            }
+        }
+
+        /// A junction box or fuse panel on a wall, with a conduit running up to the ceiling.
+        static void WallBox(MazeLayout m, CellId c)
+        {
+            float h = C * 0.5f - T * 0.5f - 0.1f;
+            float along = (float)(rng.NextDouble() * 6 - 3);
+            int side = rng.Next(4);
+            float lx = side == 0 ? h : side == 2 ? -h : along, lz = side == 1 ? h : side == 3 ? -h : along;
+            if (m.NearDoor(c, lx, lz, 0.4f)) return;
+            Vector3 p, size, conduit;
+            switch (side)
+            {
+                case 0: p = BunkerWorld.At(c, h, along, 1.5f); size = new Vector3(0.18f, 0.6f, 0.45f); break;
+                case 1: p = BunkerWorld.At(c, along, h, 1.5f); size = new Vector3(0.45f, 0.6f, 0.18f); break;
+                case 2: p = BunkerWorld.At(c, -h, along, 1.5f); size = new Vector3(0.18f, 0.6f, 0.45f); break;
+                default: p = BunkerWorld.At(c, along, -h, 1.5f); size = new Vector3(0.45f, 0.6f, 0.18f); break;
+            }
+            mk.Box(kit.locker, p, size, 1f);
+            mk.Box(kit.hazard, p + Vector3.up * 0.18f, size * 0.5f + new Vector3(0.02f, -0.24f, 0.02f), 0.3f);
+            conduit = p + Vector3.up * ((Clear - 1.8f) * 0.5f + 0.3f);
+            mk.Cylinder(kit.pipe, conduit, 0.03f, Clear - 1.8f, Vector3.up, 6);
         }
 
         static void Cables(CellId c)

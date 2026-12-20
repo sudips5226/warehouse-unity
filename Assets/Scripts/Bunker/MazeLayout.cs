@@ -486,7 +486,7 @@ namespace Bunker
                     for (int y = 0; y < Size; y++)
                     {
                         var c = new CellId(l, x, y);
-                        int n = rng.Next(0, 4);
+                        int n = rng.Next(1, 6);
                         bool stairHere = HasStair(c);
                         var used = new List<int>();
                         for (int i = 0; i < n; i++)
