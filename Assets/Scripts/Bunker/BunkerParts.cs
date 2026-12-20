@@ -292,7 +292,7 @@ namespace Bunker
         public bool Loose => holder == null;
     }
 
-    /// The way out. The key's carrier stands at it for 3 seconds to unlock it (loud: everyone nearby hears),
+    /// The way out. The key's carrier stands at it for 5 seconds to unlock it (loud: everyone nearby hears),
     /// then it grinds open and that squad gets out.
     public class BlastDoor : MonoBehaviour
     {
