@@ -372,6 +372,9 @@ namespace Bunker
             }
             if (p.patience > 0.45f && threat > 0.1f && target == null)
                 scores[Goal.Ambush] = p.patience * 0.6f + p.cunning * 0.25f + p.discipline * 0.1f - p.curiosity * 0.2f;
+            // the opening minute: the patient ones hold their start room and listen before moving
+            if (time < 50f && p.patience > 0.7f && p.curiosity < 0.5f && !keySeen)
+                scores[Goal.Ambush] = Mathf.Max(scores.TryGetValue(Goal.Ambush, out var a1) ? a1 : 0f, 0.55f + p.patience * 0.3f);
             if (enemyHasKey && p.cunning > 0.5f && map.exitConf > 0.5f)
                 scores[Goal.Ambush] = Mathf.Max(scores.TryGetValue(Goal.Ambush, out var a0) ? a0 : 0f, 0.7f + p.cunning * 0.6f);
             if (hp < 0.45f && (threat > 0.2f || target != null))
@@ -737,8 +740,14 @@ namespace Bunker
             bool sneaking = (p.discipline > 0.6f || goal == Goal.Ambush) && RecentThreatNear(18f) && goal != Goal.Escape && goal != Goal.FleeWater && goal != Goal.Retreat;
             bool carefulStep = NearKnownTrap(out var trapPush);
             me.SetCrouch((sneaking && p.caution > 0.5f) || carefulStep);
-            float speed = sneaking || carefulStep ? 0.5f : 1f;
             bool urgent = goal == Goal.Escape || goal == Goal.FleeWater || goal == Goal.Retreat || (goal == Goal.GetKey && p.greed > 0.7f) || (goal == Goal.Regroup && Vector3.Distance(dest, transform.position) > 15f);
+            // pace: nobody runs blind through a dark bunker unless they're in a hurry or that's who they are
+            float pace = urgent ? 1f
+                : goal == Goal.Investigate || goal == Goal.HuntKey ? (p.aggression > 0.5f ? 1f : 0.5f)
+                : goal == Goal.GetKey ? (p.greed > 0.55f || p.risk > 0.6f ? 1f : 0.5f)
+                : goal == Goal.Regroup || goal == Goal.Escort ? (Vector3.Distance(dest, transform.position) > 6f ? 1f : 0.5f)
+                : (p.aggression > 0.7f || p.risk > 0.8f ? 1f : 0.5f);
+            float speed = sneaking || carefulStep ? 0.5f : pace;
             me.wantSprint = urgent && !sneaking && !carefulStep && !RecentThreatNear(12f);
             if (to.magnitude < 0.2f) { me.moveInput = Vector2.zero; LookAround(dt); return; }
             Vector3 world = (to.normalized + trapPush).normalized;
