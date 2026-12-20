@@ -145,7 +145,7 @@ namespace Bunker
                         var belief = new MapBelief(layout);
                         belief.Memorize(pers, start, rng);
                         var bot = sol.gameObject.AddComponent<BunkerBot>();
-                        bot.Init(pers, belief, this);
+                        bot.Init(pers, belief, this, start);
                         // most start with the rifle; some bring the gun they like
                         var fav = bot.Favourite();
                         if (fav != Soldier.Gun.Rifle && rng.NextDouble() < 0.5) sol.TakeGun(fav);

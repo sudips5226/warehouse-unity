@@ -8,7 +8,7 @@ underground military bunker that is a new random maze every match.
 - **The map**: shown for 10 seconds before the match (all three levels, your start, the stairs, the blast door),
   then hidden for the whole match. The key isn't shown; everyone is told it is near the middle of level 2.
 - **The key**: whoever walks over it picks it up, and every squad is told. The carrier stands at the blast door
-  for 3 seconds to unlock it (loud), and their squad wins. Or win by being the last squad standing.
+  for 5 seconds to unlock it (loud), and their squad wins. Or win by being the last squad standing.
 - **Water**: rises from minute 4; by minute 8 the bottom half is under water. Standing in water drains health.
   10 minutes at most (then the squad with the most left standing wins).
 - **Dark**: you see by your torch (TORCH button, or F) and a few old lamps. A lit torch gives you away; so do

@@ -276,7 +276,7 @@ namespace Bunker
         float openT, lastNoise;
         Vector3 closedPos;
         AudioSource grind;
-        public const float UnlockSeconds = 3f;
+        public const float UnlockSeconds = 5f;
 
         void Start()
         {

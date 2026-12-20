@@ -80,8 +80,11 @@ namespace Bunker
         public Soldier Me => me;
         public bool HasTarget => target != null;
 
-        public void Init(Personality personality, MapBelief belief, BunkerMatch m)
+        CellId home;
+
+        public void Init(Personality personality, MapBelief belief, BunkerMatch m, CellId start)
         {
+            home = start;
             p = personality;
             map = belief;
             match = m;
@@ -634,6 +637,9 @@ namespace Bunker
                 s -= side * p.handed * 0.8f;
                 s += Mathf.Abs(c.x - 3) * 0.2f * p.greed + Random.Range(0f, 2f) * (1f - p.patience);
                 if (match.LevelFlooding(c.l)) s += 15f;
+                // early on, squads search their own corner of the bunker before heading out (the curious and greedy less so)
+                float early = Mathf.Clamp01(1f - match.MatchTime / 120f) * (1.2f - p.curiosity * 0.5f - p.greed * 0.4f);
+                s += (Mathf.Abs(c.x - home.x) + Mathf.Abs(c.y - home.y)) * early * 1.5f;
                 s -= c.l * Mathf.Clamp01((match.MatchTime - 100f) / 140f) * 4f;     // as the flood nears, explore higher up
                 if (s < best) { best = s; pick = c; }
             }
@@ -764,7 +770,7 @@ namespace Bunker
                 : goal == Goal.Investigate || goal == Goal.HuntKey ? (p.aggression > 0.5f ? 1f : 0.5f)
                 : goal == Goal.GetKey ? (p.greed > 0.55f || p.risk > 0.6f ? 1f : 0.5f)
                 : goal == Goal.Regroup || goal == Goal.Escort ? (Vector3.Distance(dest, transform.position) > 6f ? 1f : 0.5f)
-                : (p.aggression > 0.7f || p.risk > 0.8f ? 1f : 0.5f);
+                : (p.aggression > 0.85f || p.risk > 0.9f ? 1f : 0.5f);
             float speed = sneaking || carefulStep ? 0.5f : pace;
             me.wantSprint = urgent && !sneaking && !carefulStep && !RecentThreatNear(12f);
             if (to.magnitude < 0.2f) { me.moveInput = Vector2.zero; LookAround(dt); return; }
