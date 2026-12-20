@@ -19,13 +19,15 @@ public static class TrialBuild
 
     // ------------------------------------------------------------------ menu for working on your PC
 
-    [MenuItem("Trial/1. Make the warehouse and open it", priority = 1)]
+    public static readonly string[] Scenes = { BunkerScene.ScenePath, ScenePath };
+
+    [MenuItem("Trial/1. Make the game and open the bunker", priority = 1)]
     static void MakeAndOpen()
     {
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
         PlayerSetup();
         Generate();
-        EditorSceneManager.OpenScene(ScenePath);
+        EditorSceneManager.OpenScene(BunkerScene.ScenePath);
         Debug.Log("[Trial] ready: press Play (the triangle at the top) to try it");
     }
 
@@ -41,11 +43,11 @@ public static class TrialBuild
         }
         PlayerSetup();
         Generate();
-        EditorSceneManager.OpenScene(ScenePath);
+        EditorSceneManager.OpenScene(BunkerScene.ScenePath);
         Directory.CreateDirectory("Builds/Android");
         var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
         {
-            scenes = new[] { ScenePath },
+            scenes = Scenes,
             locationPathName = "Builds/Android/WarehouseU.apk",
             target = BuildTarget.Android,
             options = BuildOptions.AutoRunPlayer,
@@ -103,7 +105,9 @@ public static class TrialBuild
 
         StaticOcclusionCulling.Clear();
         EditorSceneManager.SaveScene(scene, ScenePath);
-        EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+        // the bunker battle royale is the first scene (the start screen); the warehouse trial is the second
+        BunkerScene.Generate(soldier, ssao);
+        EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(BunkerScene.ScenePath, true), new EditorBuildSettingsScene(ScenePath, true) };
         AssetDatabase.SaveAssets();
         Debug.Log("[Trial] scene generated");
     }
@@ -304,10 +308,10 @@ public static class TrialBuild
 
     // ------------------------------------------------------------------ build
 
-    static void PlayerSetup()
+    internal static void PlayerSetup()
     {
         PlayerSettings.companyName = "sudips5226";
-        PlayerSettings.productName = "Warehouse U";
+        PlayerSettings.productName = "Bunker";
         PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.iOS, "com.sudips5226.warehouseunity");
         PlayerSettings.bundleVersion = "0.1." + (Environment.GetEnvironmentVariable("GITHUB_RUN_NUMBER") ?? "0");
         PlayerSettings.iOS.buildNumber = Environment.GetEnvironmentVariable("GITHUB_RUN_NUMBER") ?? "1";
@@ -355,12 +359,14 @@ public static class TrialBuild
             Generate();
             try { TrialShots.Take(); }
             catch (Exception e) { Debug.LogWarning("[Trial] pictures failed: " + e); }
+            try { BunkerScene.TakePictures(); }
+            catch (Exception e) { Debug.LogWarning("[Bunker] pictures failed: " + e); }
             EditorSceneManager.OpenScene(ScenePath);
             string path = Arg("-customBuildPath") ?? "build/iOS/iOS";
             Directory.CreateDirectory(path);
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
-                scenes = new[] { ScenePath },
+                scenes = Scenes,
                 locationPathName = path,
                 target = BuildTarget.iOS,
                 options = BuildOptions.None,

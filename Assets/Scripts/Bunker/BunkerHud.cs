@@ -1,0 +1,321 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Bunker
+{
+    /// Draws one level of the maze as a small picture: rooms, walls, doorways, stairs, the squads' start
+    /// rooms and the blast door. Shown for 10 seconds before the match, then never again.
+    public static class MapPreview
+    {
+        const int Px = 40, Wall = 4;
+
+        public static Texture2D Make(MazeLayout m, int level, int mySquad)
+        {
+            int n = MazeLayout.Size, size = n * Px + Wall;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "map L" + (level + 1) };
+            var px = new Color32[size * size];
+            Color32 bg = new Color32(12, 14, 16, 235), floor = new Color32(70, 74, 72, 255), wall = new Color32(225, 228, 222, 255);
+            Color32 stairUp = new Color32(255, 210, 90, 255), stairDown = new Color32(140, 120, 70, 255), exit = new Color32(60, 255, 110, 255);
+            for (int i = 0; i < px.Length; i++) px[i] = bg;
+            void Rect(int x0, int y0, int x1, int y1, Color32 c)
+            {
+                for (int y = Mathf.Max(0, y0); y < Mathf.Min(size, y1); y++)
+                    for (int x = Mathf.Max(0, x0); x < Mathf.Min(size, x1); x++) px[y * size + x] = c;
+            }
+            for (int x = 0; x < n; x++)
+                for (int y = 0; y < n; y++) Rect(x * Px + Wall, y * Px + Wall, (x + 1) * Px, (y + 1) * Px, floor);
+            int doorPx = Mathf.RoundToInt(MazeLayout.DoorWidth / MazeLayout.Cell * Px);
+            int doorOff = Mathf.RoundToInt((0.5f + MazeLayout.DoorOffset / MazeLayout.Cell) * Px);
+            // walls on the east/west lines, then north/south
+            for (int bx = 0; bx <= n; bx++)
+                for (int y = 0; y < n; y++)
+                {
+                    Link link = (bx == 0 || bx == n) ? Link.Wall : m.east[level, bx - 1, y];
+                    if (link == Link.Open) continue;
+                    int x0 = bx * Px, y0 = y * Px;
+                    Rect(x0, y0, x0 + Wall, y0 + Px + Wall, wall);
+                    if (link == Link.Door) Rect(x0, y0 + doorOff - doorPx / 2 + Wall / 2, x0 + Wall, y0 + doorOff + doorPx / 2 + Wall / 2, floor);
+                }
+            for (int by = 0; by <= n; by++)
+                for (int x = 0; x < n; x++)
+                {
+                    Link link = (by == 0 || by == n) ? Link.Wall : m.north[level, x, by - 1];
+                    if (link == Link.Open) continue;
+                    int x0 = x * Px, y0 = by * Px;
+                    Rect(x0, y0, x0 + Px + Wall, y0 + Wall, wall);
+                    if (link == Link.Door) Rect(x0 + doorOff - doorPx / 2 + Wall / 2, y0, x0 + doorOff + doorPx / 2 + Wall / 2, y0 + Wall, floor);
+                }
+            // stairs: a bright ramp where it goes up from this level, a dim one where it arrives from below
+            foreach (var s in m.stairs)
+            {
+                bool up = s.bottom.l == level, down = s.Top.l == level;
+                if (!up && !down) continue;
+                int cx = s.bottom.x * Px + Px / 2 + Wall / 2, cy = s.bottom.y * Px + Px / 2 + Wall / 2;
+                var col = up ? stairUp : stairDown;
+                for (int k = 0; k < 6; k++)
+                {
+                    int sx = cx - s.dir * 15 + s.dir * k * 5;
+                    Rect(Mathf.Min(sx, sx + s.dir * 4), cy - 6, Mathf.Max(sx, sx + s.dir * 4) + 1, cy + 6, col);
+                }
+                if (up)
+                {
+                    // an arrow head pointing the way up
+                    int tip = cx + s.dir * 16;
+                    for (int k = 0; k < 6; k++) Rect(tip - s.dir * k - 1, cy - k, tip - s.dir * k + 1, cy + k + 1, col);
+                }
+            }
+            // start rooms
+            for (int q = 0; q < MazeLayout.Squads; q++)
+            {
+                var st = m.starts[q];
+                if (st.l != level) continue;
+                Color c = BunkerMatch.SquadColors[q];
+                c = Color.Lerp(c, new Color(c.r * 0.6f, c.g * 0.6f, c.b, 1f), 0.5f);
+                int x0 = st.x * Px + 12, y0 = st.y * Px + 12;
+                if (q == mySquad) Rect(x0 - 4, y0 - 4, x0 + Px - 16, y0 + Px - 16, new Color32(255, 255, 255, 255));
+                Rect(x0, y0, x0 + Px - 24, y0 + Px - 24, c);
+            }
+            // the blast door
+            if (m.exitCell.l == level)
+            {
+                var e = m.exitCell;
+                int x0 = e.x * Px, y0 = e.y * Px;
+                int mid = Px / 2 + Wall / 2;
+                switch (m.exitSide)
+                {
+                    case 0: Rect(x0 + Px - 6, y0 + mid - 10, x0 + Px + Wall + 4, y0 + mid + 10, exit); break;
+                    case 1: Rect(x0 + mid - 10, y0 + Px - 6, x0 + mid + 10, y0 + Px + Wall + 4, exit); break;
+                    case 2: Rect(x0 - 4, y0 + mid - 10, x0 + Wall + 6, y0 + mid + 10, exit); break;
+                    default: Rect(x0 + mid - 10, y0 - 4, x0 + mid + 10, y0 + Wall + 6, exit); break;
+                }
+                Rect(x0 + mid - 7, y0 + mid - 7, x0 + mid + 7, y0 + mid + 7, exit);
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+            return tex;
+        }
+    }
+
+    /// The bunker's extra screens: the 10-second map, what the bots are thinking (BRAINS), the result,
+    /// and the tints for water, gas and very low health.
+    public class BunkerHud : MonoBehaviour
+    {
+        BunkerMatch match;
+        Soldier me;
+        Hud hud;
+        Font font;
+        Sprite square;
+        RectTransform root, preview, results;
+        Text countdown, resultTitle, resultLine, resultTable;
+        Image tint;
+        readonly List<Text> labels = new List<Text>();
+        AudioSource breath;
+
+        public static BunkerHud Create(BunkerMatch m, Soldier me)
+        {
+            var go = new GameObject("Bunker HUD");
+            var h = go.AddComponent<BunkerHud>();
+            h.match = m;
+            h.me = me;
+            h.Build();
+            return h;
+        }
+
+        void Build()
+        {
+            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            square = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f));
+            var cg = new GameObject("Canvas");
+            cg.transform.SetParent(transform);
+            var canvas = cg.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 5;
+            var scaler = cg.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 1f;
+            cg.AddComponent<GraphicRaycaster>();
+            root = (RectTransform)cg.transform;
+
+            tint = Img(root, new Color(0, 0, 0, 0));
+            Fill(tint.rectTransform);
+            tint.raycastTarget = false;
+
+            for (int i = 0; i < 12; i++)
+            {
+                var t = Label(root, "", 22, Vector2.zero, Color.white, TextAnchor.LowerCenter);
+                t.rectTransform.sizeDelta = new Vector2(520, 110);
+                t.rectTransform.anchorMin = t.rectTransform.anchorMax = Vector2.zero;
+                t.gameObject.SetActive(false);
+                labels.Add(t);
+            }
+
+            BuildPreview();
+            if (me != null)
+            {
+                breath = gameObject.AddComponent<AudioSource>();
+                breath.clip = SoundSynth.Breath;
+                breath.loop = true;
+                breath.volume = 0f;
+                breath.Play();
+            }
+        }
+
+        void BuildPreview()
+        {
+            preview = Img(root, new Color(0.02f, 0.025f, 0.03f, 0.93f)).rectTransform;
+            Fill(preview);
+            int mySquad = me != null ? me.team : 0;
+            string[] names = { "LEVEL 1  (you start here)", "LEVEL 2  (key: near the middle)", "LEVEL 3  (blast door)" };
+            for (int l = 0; l < MazeLayout.Levels; l++)
+            {
+                var go = new GameObject("map " + l, typeof(RectTransform));
+                go.transform.SetParent(preview, false);
+                var raw = go.AddComponent<RawImage>();
+                raw.texture = MapPreview.Make(match.layout, l, mySquad);
+                var rt = raw.rectTransform;
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(540, 540);
+                rt.anchoredPosition = new Vector2((l - 1) * 590, -20);
+                var t = Label(preview, names[l], 30, new Vector2((l - 1) * 590, 290), new Color(1f, 0.9f, 0.7f), TextAnchor.MiddleCenter);
+                t.rectTransform.sizeDelta = new Vector2(580, 44);
+            }
+            var title = Label(preview, "MEMORISE THE MAP", 56, new Vector2(0, 420), new Color(1f, 0.85f, 0.55f), TextAnchor.MiddleCenter);
+            title.rectTransform.sizeDelta = new Vector2(1600, 80);
+            countdown = Label(preview, "10", 64, new Vector2(0, 350), Color.white, TextAnchor.MiddleCenter);
+            var legend = Label(preview, "White outline: your squad.  Yellow ramps: stairs up.  Green: the blast door.  The key isn't shown.\nThe map disappears when the match starts. The water rises from minute 4.", 26, new Vector2(0, -350), new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter);
+            legend.rectTransform.sizeDelta = new Vector2(1800, 90);
+        }
+
+        void BuildResults()
+        {
+            results = Img(root, new Color(0.02f, 0.025f, 0.03f, 0.88f)).rectTransform;
+            Fill(results);
+            resultTitle = Label(results, match.resultTitle, 84, new Vector2(0, 360), new Color(1f, 0.85f, 0.55f), TextAnchor.MiddleCenter);
+            resultTitle.rectTransform.sizeDelta = new Vector2(1700, 110);
+            resultLine = Label(results, match.resultLine, 36, new Vector2(0, 270), Color.white, TextAnchor.MiddleCenter);
+            resultLine.rectTransform.sizeDelta = new Vector2(1700, 60);
+            // who was who: every bot's personality, so you can see why they played the way they did
+            var sb = new System.Text.StringBuilder();
+            foreach (var s in Game.I.soldiers)
+            {
+                var b = s.GetComponent<BunkerBot>();
+                string who = b != null ? $"{b.p.archetype} ({b.p.TierName}): {b.p.Summary()}" : "you";
+                sb.AppendLine($"<color={BunkerMatch.SquadHex[s.team]}>{s.callsign}</color>   {who}   kills {s.kills}{(s.Dead ? "   down" : "")}");
+            }
+            resultTable = Label(results, sb.ToString(), 24, new Vector2(0, -60), new Color(1, 1, 1, 0.9f), TextAnchor.UpperCenter);
+            resultTable.rectTransform.sizeDelta = new Vector2(1700, 480);
+            Btn(results, "PLAY AGAIN", new Vector2(-230, -420), new Color(0.2f, 0.55f, 0.3f, 0.95f), () => Game.LoadBunker(true));
+            Btn(results, "MENU", new Vector2(230, -420), new Color(0.3f, 0.32f, 0.36f, 0.95f), () => Game.LoadBunker(false));
+        }
+
+        void Update()
+        {
+            if (match == null) return;
+            preview.gameObject.SetActive(match.phase == BunkerMatch.Phase.Preview && me != null);
+            if (match.phase == BunkerMatch.Phase.Preview) countdown.text = Mathf.CeilToInt(match.PreviewLeft).ToString();
+            if (match.phase == BunkerMatch.Phase.Over && results == null && me != null) BuildResults();
+            if (hud == null && me != null) hud = FindAnyObjectByType<Hud>();
+            Labels();
+            Tints();
+        }
+
+        void Labels()
+        {
+            bool on = hud != null && hud.Brains && match.phase != BunkerMatch.Phase.Over;
+            var cam = Camera.main;
+            int used = 0;
+            if (on && cam != null)
+            {
+                foreach (var s in Game.I.soldiers)
+                {
+                    if (used >= labels.Count) break;
+                    if (s.Dead || s.isPlayer) continue;
+                    var b = s.GetComponent<BunkerBot>();
+                    if (b == null) continue;
+                    Vector3 head = s.transform.position + Vector3.up * 2.1f;
+                    Vector3 sp = cam.WorldToScreenPoint(head);
+                    float dist = Vector3.Distance(cam.transform.position, head);
+                    if (sp.z < 0.5f || dist > 30f || BunkerMatch.LevelOf(s.transform.position.y) != BunkerMatch.LevelOf(cam.transform.position.y - 1f)) continue;
+                    var t = labels[used++];
+                    t.gameObject.SetActive(true);
+                    float scale = 1080f / Screen.height;
+                    t.rectTransform.anchoredPosition = new Vector2(sp.x * scale, sp.y * scale);
+                    t.fontSize = dist < 12f ? 22 : 18;
+                    t.text = $"<b><color={BunkerMatch.SquadHex[s.team]}>{s.callsign}</color></b>  <size=16>{b.p.archetype}, {b.p.TierName}</size>\n<i>{b.thought}</i>";
+                }
+            }
+            for (int i = used; i < labels.Count; i++) labels[i].gameObject.SetActive(false);
+        }
+
+        void Tints()
+        {
+            if (me == null) return;
+            var cam = Camera.main;
+            Color c = new Color(0, 0, 0, 0);
+            if (cam != null && cam.transform.position.y < match.WaterY) c = new Color(0.05f, 0.25f, 0.25f, 0.55f);
+            else if (Time.time < me.inGasUntil) c = new Color(0.35f, 0.55f, 0.1f, 0.35f);
+            else if (me.Limping) c = new Color(0.5f, 0f, 0f, 0.12f + 0.1f * Mathf.Sin(Time.time * 5.5f));
+            tint.color = c;
+            if (breath != null) breath.volume = Mathf.MoveTowards(breath.volume, me.Limping ? 0.55f : 0f, Time.deltaTime);
+        }
+
+        // ------------------------------------------------------------------ UI bits
+
+        Image Img(Transform parent, Color c)
+        {
+            var go = new GameObject("Image", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var img = go.AddComponent<Image>();
+            img.sprite = square;
+            img.color = c;
+            return img;
+        }
+
+        static void Fill(RectTransform rt)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+        }
+
+        Text Label(Transform parent, string text, int size, Vector2 pos, Color color, TextAnchor anchor)
+        {
+            var go = new GameObject("Text", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = new Vector2(1400, size * 1.4f);
+            var t = go.AddComponent<Text>();
+            t.font = font;
+            t.fontSize = size;
+            t.alignment = anchor;
+            t.color = color;
+            t.text = text;
+            t.supportRichText = true;
+            t.raycastTarget = false;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            var sh = go.AddComponent<Shadow>();
+            sh.effectColor = new Color(0, 0, 0, 0.8f);
+            sh.effectDistance = new Vector2(2, -2);
+            return t;
+        }
+
+        void Btn(Transform parent, string text, Vector2 pos, Color color, UnityEngine.Events.UnityAction onClick)
+        {
+            var img = Img(parent, color);
+            var rt = img.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = new Vector2(400, 110);
+            var b = img.gameObject.AddComponent<Button>();
+            b.targetGraphic = img;
+            b.onClick.AddListener(onClick);
+            var t = Label(rt, text, 44, Vector2.zero, Color.white, TextAnchor.MiddleCenter);
+            t.rectTransform.sizeDelta = new Vector2(400, 110);
+        }
+    }
+}

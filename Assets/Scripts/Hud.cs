@@ -22,7 +22,8 @@ public class Hud : MonoBehaviour
     const float StickRadius = 110f;
 
     Vector2 lookDelta;
-    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality, peekL, peekR, exit, slow, view;
+    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality, peekL, peekR, exit, slow, view, torchBtn, brainsBtn;
+    bool brains;
     Text reportText, slowLabel, viewLabel;
     int slowLevel, viewLevel;
     float shownAt;
@@ -40,6 +41,8 @@ public class Hud : MonoBehaviour
     public int Peek => peek;
     /// Practice ground camera: 0 behind you, 1 from your right side, 2 from the front.
     public int View => viewLevel;
+    /// Bunker: show what the bots near you are thinking.
+    public bool Brains => brains;
 
     public static Hud Create(Soldier me)
     {
@@ -140,6 +143,12 @@ public class Hud : MonoBehaviour
             viewLabel = view.GetComponentInChildren<Text>();
         }
         quality = Button(safe, "GFX", new Vector2(0, 1), new Vector2(70, -150), 90, new Color(1, 1, 1, 0.25f));
+        if (Bunker.BunkerMatch.I != null)
+        {
+            torchBtn = Button(safe, "TORCH", new Vector2(1, 0), new Vector2(-640, 110), 95, new Color(1f, 0.9f, 0.5f, 0.35f));
+            brainsBtn = Button(safe, "BRAINS", new Vector2(0, 1), new Vector2(300, -175), 90, new Color(0.6f, 0.9f, 1f, 0.25f));
+            qualityLevel = Application.isMobilePlatform ? 0 : 1;      // phones start on LOW in the bunker (lots of lights)
+        }
 
         ammoText = NewText("Ammo", safe, 44, TextAnchor.MiddleCenter, new Vector2(1, 0), new Vector2(-230, 400));
         healthText = NewText("HealthText", safe, 26, TextAnchor.MiddleCenter, new Vector2(0.5f, 0), new Vector2(0, 80));
@@ -331,6 +340,13 @@ public class Hud : MonoBehaviour
         peekR.image.color = peek == 1 ? new Color(1f, 0.85f, 0.3f, 0.6f) : peekR.baseColor;
         if (quality.TakePress()) { qualityLevel = (qualityLevel + 1) % 3; ApplyQuality(); }
         if (exit.TakePress()) { Game.BackToMenu(); return; }
+        if (torchBtn != null)
+        {
+            if (torchBtn.TakePress()) me.torchOn = !me.torchOn;
+            torchBtn.image.color = me.torchOn ? new Color(1f, 0.9f, 0.5f, 0.6f) : torchBtn.baseColor;
+            if (brainsBtn.TakePress()) brains = !brains;
+            brainsBtn.image.color = brains ? new Color(0.6f, 0.9f, 1f, 0.6f) : brainsBtn.baseColor;
+        }
         if (slow != null)
         {
             if (slow.TakePress()) { slowLevel = (slowLevel + 1) % 3; Time.timeScale = slowLevel == 0 ? 1f : slowLevel == 1 ? 0.5f : 0.25f; }
@@ -339,14 +355,24 @@ public class Hud : MonoBehaviour
             viewLabel.text = viewLevel == 0 ? "VIEW\nBACK" : viewLevel == 1 ? "VIEW\nSIDE" : "VIEW\nFRONT";
         }
 
-        ammoText.text = me.Reloading ? "RELOAD" : $"{me.ammo} / {Soldier.MagSize}";
+        ammoText.text = (me.Reloading ? "RELOAD" : $"{me.ammo} / {Soldier.MagSize}") + (me.grenades >= 0 ? $"\n<size=28>GRENADES {me.grenades}</size>" : "");
+        ammoText.supportRichText = true;
         healthFill.fillAmount = me.health / 100f;
         healthFill.color = me.health > 30 ? new Color(0.92f, 0.92f, 0.9f, 0.9f) : new Color(0.95f, 0.3f, 0.25f, 0.95f);
         healthText.text = me.Dead ? "" : Mathf.CeilToInt(me.health).ToString();
         var g = Game.I;
         scoreText.supportRichText = true;
         feedText.text = string.Join("\n", g.feed);
-        if (g.IsPractice)
+        if (Bunker.BunkerMatch.I != null)
+        {
+            var b = Bunker.BunkerMatch.I;
+            scoreText.text = b.ScoreLine();
+            reportText.text = "";
+            centerText.supportRichText = true;
+            centerText.fontSize = 46;
+            centerText.text = b.CenterLine(me);
+        }
+        else if (g.IsPractice)
         {
             scoreText.text = "PRACTICE GROUND";
             reportText.text = me.MoveReport();

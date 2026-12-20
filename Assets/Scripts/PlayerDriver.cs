@@ -55,6 +55,7 @@ public class PlayerDriver : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Z)) me.SetProne(!me.Prone);
         if (Input.GetKeyDown(KeyCode.R)) me.Reload();
         if (Input.GetKeyDown(KeyCode.G)) me.ThrowGrenade();
+        if (Input.GetKeyDown(KeyCode.F)) me.torchOn = !me.torchOn;
         if (Input.GetKeyDown(KeyCode.Space)) me.wantJump = true;
         if (Input.GetKeyDown(KeyCode.Q)) keyPeek = keyPeek == -1 ? 0 : -1;
         if (Input.GetKeyDown(KeyCode.E)) keyPeek = keyPeek == 1 ? 0 : 1;
@@ -82,6 +83,7 @@ public class PlayerDriver : MonoBehaviour
     void LateUpdate()
     {
         if (cam == null) return;
+        if (me.Dead && Bunker.BunkerMatch.I != null) { Spectate(); return; }
         // the camera sits behind your right shoulder; closer and tighter when aiming
         float eye = me.Dead ? 1.0f : me.EyeHeight;
         Vector3 pivot = transform.position + Vector3.up * (eye + (me.wantAim ? 0.12f : T.cameraAboveHead));
@@ -98,7 +100,9 @@ public class PlayerDriver : MonoBehaviour
         pivotSmooth = Vector3.Lerp(pivotSmooth, pivot, 1f - Mathf.Exp(-14f * Time.deltaTime));
         float wantDist = me.wantAim ? T.aimDistance : (me.Prone ? T.cameraDistance + 0.4f : T.cameraDistance);
         float shoulder = me.wantAim ? T.aimRight : T.cameraRight;
-        Quaternion rot = Quaternion.Euler(-pitch, yaw, 0);
+        // a hit jolts the view a little (the aim itself is about 10% shakier for a moment)
+        float jolt = me.Flinch * me.Flinch;
+        Quaternion rot = Quaternion.Euler(-pitch + jolt * 1.6f * Mathf.Sin(Time.time * 47f), yaw + jolt * 1.2f * Mathf.Sin(Time.time * 31f), 0);
         // practice ground: look at your soldier from the side or the front to check the moves
         int view = hud.View;
         if (view != 0)
@@ -136,8 +140,25 @@ public class PlayerDriver : MonoBehaviour
         me.hasAimPoint = true;
     }
 
+    /// Bunker: after you die, the camera follows a squadmate (or whoever is left).
+    void Spectate()
+    {
+        var t = Bunker.BunkerMatch.I.SpectateTarget(me);
+        float ty = t != null ? t.aimYaw : yaw;
+        Vector3 pivot = (t != null ? t.transform.position : transform.position) + Vector3.up * 1.7f;
+        Quaternion rot = Quaternion.Euler(14f, ty, 0);
+        Vector3 back = rot * Vector3.back;
+        float dist = 3.2f;
+        if (Physics.SphereCast(pivot, 0.2f, back, out var hit, dist, ~0, QueryTriggerInteraction.Ignore) && hit.collider.GetComponentInParent<Soldier>() == null)
+            dist = Mathf.Max(0.4f, hit.distance - 0.05f);
+        pivotSmooth = Vector3.Lerp(pivotSmooth, pivot, 1f - Mathf.Exp(-8f * Time.deltaTime));
+        cam.transform.SetPositionAndRotation(pivotSmooth + back * dist + rot * Vector3.right * 0.4f, rot);
+        cam.fieldOfView = T.fieldOfView;
+    }
+
     void Footsteps()
     {
+        if (Bunker.BunkerMatch.I != null) return;     // the bunker gives every soldier footsteps
         float speed = me.Velocity.magnitude;
         if (speed < 0.5f || me.Prone || me.Dead || Fx.I.steps == null || Fx.I.steps.Length == 0) return;
         float interval = Mathf.Lerp(0.6f, 0.28f, Mathf.InverseLerp(1.5f, 6.6f, speed));

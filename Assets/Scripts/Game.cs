@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 /// with a countdown to get ready before anyone can shoot.
 public class Game : MonoBehaviour
 {
-    public enum Mode { Menu, Practice, Match }
+    public enum Mode { Menu, Practice, Match, Bunker }
     public static Game I;
     public static Mode mode = Mode.Menu;
     public static bool easyBots = true;
@@ -17,12 +17,13 @@ public class Game : MonoBehaviour
     public const float GetReadySeconds = 10f;
     float matchStartsAt;
     /// Before the match starts: bots wait, nobody can be hurt.
-    public bool Waiting => mode == Mode.Match && Time.time < matchStartsAt;
+    public bool Waiting => (mode == Mode.Match && Time.time < matchStartsAt) || (bunker != null && bunker.Waiting);
     public float SecondsToStart => Mathf.Max(0f, matchStartsAt - Time.time);
     Camera menuCam;
     float menuAngle;
 
     public Soldier soldierPrefab;
+    public Bunker.BunkerMatch bunker;      // set in the Bunker scene (the battle royale), empty in the warehouse
     public ReflectionProbe roomProbe;
     public Light sun;
     public UnityEngine.Rendering.Universal.ScriptableRendererFeature ssao;
@@ -33,7 +34,7 @@ public class Game : MonoBehaviour
 
     [HideInInspector] public List<Soldier> soldiers = new List<Soldier>();
     [HideInInspector] public Soldier player;
-    public int[] score = new int[2];
+    public int[] score = new int[4];
     public readonly List<string> feed = new List<string>();
     float feedClear;
 
@@ -49,6 +50,17 @@ public class Game : MonoBehaviour
 
     void Start()
     {
+        if (bunker != null)
+        {
+            // the bunker battle royale: a fresh maze, then the start screen or straight into a new match
+            Time.timeScale = 1f;
+            bunker.simulation = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-bunkerSim") >= 0;
+            bunker.Boot();
+            if (bunker.simulation) { mode = Mode.Bunker; bunker.StartMatch(); return; }
+            if (mode == Mode.Bunker) bunker.StartMatch();
+            else { mode = Mode.Menu; Menu.Create(); }
+            return;
+        }
         BuildNavMesh();
         if (roomProbe != null) roomProbe.RenderProbe();
         Time.timeScale = 1f;
@@ -61,6 +73,7 @@ public class Game : MonoBehaviour
     {
         mode = m;
         menuCam = null;
+        if (m == Mode.Bunker) { bunker.StartMatch(); return; }
         if (m == Mode.Practice) StartPractice();
         else StartMatch();
     }
@@ -146,19 +159,42 @@ public class Game : MonoBehaviour
         NavMesh.AddNavMeshData(data);
     }
 
+    /// The warehouse trial lives in the second scene; the bunker is the first.
+    public static void LoadWarehouse()
+    {
+        mode = Mode.Menu;
+        Time.timeScale = 1f;
+        SceneManager.LoadScene(1);
+    }
+
+    public static void LoadBunker(bool play)
+    {
+        mode = play ? Mode.Bunker : Mode.Menu;
+        Time.timeScale = 1f;
+        SceneManager.LoadScene(0);
+    }
+
+    public void AddFeed(string line, float seconds = 6f)
+    {
+        feed.Add(line);
+        if (feed.Count > 5) feed.RemoveAt(0);
+        feedClear = Mathf.Max(feedClear, Time.time + seconds);
+    }
+
     public void OnKill(Soldier killer, Soldier victim, bool headshot)
     {
-        if (killer != null && killer.team != victim.team) score[killer.team]++;
-        string k = killer != null ? killer.callsign : "?";
+        if (killer != null && killer.team != victim.team && killer.team < score.Length) score[killer.team]++;
+        string k = killer != null ? killer.callsign : (victim.deathCause ?? "?");
         feed.Add($"{k}  {(headshot ? "[HEADSHOT]" : ">")}  {victim.callsign}");
         if (feed.Count > 4) feed.RemoveAt(0);
         feedClear = Time.time + 6f;
         if (killer != null && killer.isPlayer) Fx.I.Play2D(headshot ? Fx.I.headshot : Fx.I.kill, 0.8f);
+        if (bunker != null) bunker.OnDeath(victim, killer);
     }
 
     void Update()
     {
-        if (menuCam != null)
+        if (menuCam != null && bunker == null)
         {
             // the start screen: the camera circles slowly round the hall
             menuAngle += Time.deltaTime * 6f;
@@ -171,7 +207,7 @@ public class Game : MonoBehaviour
             feed.RemoveAt(0);
             feedClear = Time.time + 2f;
         }
-        if (score[0] >= killsToWin || score[1] >= killsToWin)
+        if (bunker == null && (score[0] >= killsToWin || score[1] >= killsToWin))
         {
             score[0] = score[1] = 0;      // trial: just start counting again
             feed.Add("NEW ROUND");

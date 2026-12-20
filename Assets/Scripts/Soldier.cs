@@ -38,6 +38,22 @@ public class Soldier : MonoBehaviour
     public float lastHitTime = -10f;
     public Vector3 lastHitFrom;
 
+    // ---- bunker extras (battle royale) ----
+    public bool noRespawn;                 // dead stays dead
+    public int grenades = -1;              // -1 = as many as you like
+    public Light torch;                    // a light on the rifle
+    public bool torchOn;
+    public float speedScale = 1f;          // wading through water slows you
+    [HideInInspector] public float inGasUntil;
+    [HideInInspector] public Soldier lastAttacker;
+    [HideInInspector] public string deathCause;
+    float flinch;                          // 1 just after a hit, gone about half a second later
+    public float Flinch => flinch;
+    public float LastShotTime => lastShot;
+    public bool HasKey => Bunker.BunkerMatch.I != null && Bunker.BunkerMatch.I.world != null && Bunker.BunkerMatch.I.world.key != null && Bunker.BunkerMatch.I.world.key.holder == this;
+    public const float LimpBelow = 10f;
+    public bool Limping => !Dead && health < LimpBelow;
+
     // speeds that match the Mixamo moves, so feet don't slide (measured from the clips)
     public const float WalkSpeed = 1.77f, RunSpeed = 4.42f, SprintSpeed = 6.63f;
     public const float CrouchSpeed = 1.88f, ProneForward = 0.22f, ProneBack = 0.41f;
@@ -123,7 +139,7 @@ public class Soldier : MonoBehaviour
         float dt = Time.deltaTime;
         if (Dead)
         {
-            if (Time.time > respawnAt) Respawn();
+            if (!noRespawn && Time.time > respawnAt) Respawn();
             return;
         }
         if (wantFire || wantAim) combatUntil = Time.time + 1.2f;
@@ -135,13 +151,16 @@ public class Soldier : MonoBehaviour
         float stick = Mathf.Clamp01(moveInput.magnitude);
         if (wish.sqrMagnitude > 1e-4f) wish.Normalize();
 
-        bool sprinting = wantSprint && !Crouched && !Prone && !InCombat && !Reloading && stick > 0.5f && moveInput.y > 0.6f * stick;
+        bool sprinting = wantSprint && !Limping && !Crouched && !Prone && !InCombat && !Reloading && stick > 0.5f && moveInput.y > 0.6f * stick;
         float top;
         if (Prone) top = moveInput.y >= 0 ? ProneForward : ProneBack;
         else if (Crouched) top = CrouchSpeed;
         else if (sprinting) top = SprintSpeed;
         else top = stick < 0.55f ? WalkSpeed : RunSpeed;
         if (wantAim && !Prone) top = Mathf.Min(top, Crouched ? CrouchSpeed : WalkSpeed);
+        // wading slows you; below 10% health you limp: a little slower, with an uneven stride
+        top *= speedScale;
+        if (Limping) top *= 0.8f * (0.8f + 0.2f * Mathf.Abs(Mathf.Sin(Time.time * 5.5f)));
         if (Prone && Mathf.Abs(moveInput.y) < 0.2f) wish = Vector3.zero;   // no crawling sideways
         if (Prone) wish = fwd * Mathf.Sign(moveInput.y) * (wish == Vector3.zero ? 0 : 1);
         if (Time.time < proneSwitch) wish = Vector3.zero;                 // getting down or up
@@ -185,6 +204,7 @@ public class Soldier : MonoBehaviour
             else Reload();
         }
         kick = Mathf.MoveTowards(kick, 0f, dt * 3f);
+        flinch = Mathf.MoveTowards(flinch, 0f, dt * 1.8f);
 
         // hands: both on the rifle except while reloading or throwing
         float wantIk = (Reloading || throwLeft > 0f) ? 0f : 1f;
@@ -299,11 +319,14 @@ public class Soldier : MonoBehaviour
         Vector3 dir = (to - from).normalized;
         float spread = (wantAim ? 0.25f : 1.4f) + velocity.magnitude * 0.35f;
         if (Crouched || Prone) spread *= 0.7f;
+        spread *= 1f + 0.11f * flinch;                 // a hit shakes your aim: about 10% less accurate for a moment
         dir = Quaternion.Euler(Random.Range(-spread, spread), Random.Range(-spread, spread), 0) * dir;
         Vector3 end = from + dir * 120f;
         if (Physics.Raycast(from, dir, out var hit, 120f, ~0, QueryTriggerInteraction.Ignore))
         {
             end = hit.point;
+            var trap = hit.collider.GetComponentInParent<Bunker.Trap>();
+            if (trap != null) trap.Shot(this);
             var other = hit.collider.GetComponentInParent<Soldier>();
             if (other != null && other != this)
             {
@@ -317,6 +340,7 @@ public class Soldier : MonoBehaviour
             else Fx.I.Impact(hit.point, hit.normal);
         }
         Fx.I.Shot(this, muzzle, end);
+        if (Bunker.BunkerMatch.I != null) Bunker.SoundBus.Emit(from, 60f, Bunker.SoundKind.Gunshot, this);
     }
 
     public void Reload()
@@ -325,11 +349,13 @@ public class Soldier : MonoBehaviour
         reloadLeft = ReloadTime;
         anim.SetTrigger(ReloadP);
         Fx.I.Play(Fx.I.magOut, transform.position, 0.6f);
+        if (Bunker.BunkerMatch.I != null) Bunker.SoundBus.Emit(transform.position, 7f, Bunker.SoundKind.Reload, this);
     }
 
     public void ThrowGrenade()
     {
-        if (throwLeft > 0f || Dead || Reloading) return;
+        if (throwLeft > 0f || Dead || Reloading || grenades == 0) return;
+        if (grenades > 0) grenades--;
         throwLeft = 1.4f;
         anim.SetTrigger(ThrowP);
         Vector3 dir = Quaternion.Euler(-Mathf.Clamp(aimPitch + 18f, -10f, 60f), aimYaw, 0) * Vector3.forward;
@@ -347,10 +373,32 @@ public class Soldier : MonoBehaviour
         health -= dmg;
         lastHitTime = Time.time;
         lastHitFrom = from != null ? from.transform.position : transform.position;
+        if (from != null && from != this) lastAttacker = from;
+        flinch = 1f;
+        if (from == null) deathCause = "a trap";
         combatUntil = Time.time + 2f;
         anim.SetTrigger(HitP);
         if (health <= 0f) Die(from, headshot);
         else if (isPlayer) Fx.I.Play(Fx.I.hurt, transform.position, 0.5f);
+    }
+
+    /// Damage from the bunker itself (water, gas): no flinch, no hit animation.
+    public void Hurt(float dmg, string cause)
+    {
+        if (Dead) return;
+        var g = Game.I;
+        if (g != null && g.Waiting) return;
+        health -= dmg;
+        if (health <= 0f)
+        {
+            deathCause = cause;
+            Die(null, false);
+        }
+    }
+
+    public void Heal(float amount)
+    {
+        if (!Dead) health = Mathf.Min(100f, health + amount);
     }
 
     void Die(Soldier killer, bool headshot)

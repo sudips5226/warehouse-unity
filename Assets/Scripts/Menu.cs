@@ -44,6 +44,19 @@ public class Menu : MonoBehaviour
         shade.anchorMax = Vector2.one;
         shade.offsetMin = shade.offsetMax = Vector2.zero;
 
+        if (Game.I.bunker != null)
+        {
+            // the bunker battle royale
+            Label(root, "BUNKER", 120, new Vector2(0, 340), new Color(1f, 0.85f, 0.55f));
+            Label(root, "4 squads of 3. One key. One blast door. The water rises at minute 4.", 34, new Vector2(0, 250), new Color(1, 1, 1, 0.8f));
+            MenuButton(root, "PLAY", "You and 2 bot teammates against 3 bot squads. A new maze every match.", new Vector2(0, 90),
+                new Color(0.6f, 0.3f, 0.2f, 0.9f), () => Go(Game.Mode.Bunker, false));
+            MenuButton(root, "PLAY: EASY BOTS", "Same match, clumsier bots.", new Vector2(0, -80),
+                new Color(0.22f, 0.4f, 0.65f, 0.9f), () => Go(Game.Mode.Bunker, true));
+            MenuButton(root, "WAREHOUSE TRIAL", "The practice ground and the 4 vs 4 warehouse.", new Vector2(0, -250),
+                new Color(0.25f, 0.27f, 0.3f, 0.9f), () => Game.LoadWarehouse());
+            return;
+        }
         Label(root, "WAREHOUSE", 110, new Vector2(0, 330), new Color(1f, 0.85f, 0.55f));
         Label(root, "Unity trial", 40, new Vector2(0, 240), new Color(1, 1, 1, 0.75f));
 
@@ -53,6 +66,8 @@ public class Menu : MonoBehaviour
             new Color(0.22f, 0.4f, 0.65f, 0.9f), () => Go(Game.Mode.Match, true));
         MenuButton(root, "MATCH: NORMAL BOTS", "Same match, sharper bots.", new Vector2(0, -250),
             new Color(0.6f, 0.3f, 0.2f, 0.9f), () => Go(Game.Mode.Match, false));
+        MenuButton(root, "BUNKER", "Back to the bunker battle royale.", new Vector2(0, -420),
+            new Color(0.25f, 0.27f, 0.3f, 0.9f), () => Game.LoadBunker(false));
     }
 
     void Go(Game.Mode mode, bool easy)

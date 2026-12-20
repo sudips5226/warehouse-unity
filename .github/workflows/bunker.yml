@@ -1,0 +1,163 @@
+name: Bunker build
+
+# Started by hand (Actions tab > Bunker build > Run workflow), on any branch.
+# 1. sim: a Linux build that the build machine runs with no screen: 12 bots play a whole bunker match,
+#    and the job log shows what happened and what each bot was thinking.
+# 2. android: an APK to try on your phone (artifact "bunker-apk"), and pictures of a sample bunker
+#    (artifact "bunker-pictures", also kept on the bunker-pictures branch).
+# The two run one after the other, so only one Unity seat is in use at a time.
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "sim, android or both"
+        default: "both"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bunker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sim:
+    if: inputs.what != 'android'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - name: Check the secrets are saved
+        env:
+          E: ${{ secrets.UNITY_EMAIL }}
+          P: ${{ secrets.UNITY_PASSWORD }}
+          A: ${{ secrets.ANIMS_TOKEN }}
+        run: |
+          [ -n "$E" ] && [ -n "$P" ] && [ -n "$A" ] || { echo "::error::UNITY_EMAIL, UNITY_PASSWORD and ANIMS_TOKEN are needed"; exit 1; }
+
+      - name: Make room on the disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup
+
+      - uses: actions/checkout@v4
+
+      - name: Get the animations (private repo game1-anims)
+        uses: actions/checkout@v4
+        with:
+          repository: sudips5226/game1-anims
+          token: ${{ secrets.ANIMS_TOKEN }}
+          path: anims-src
+
+      - name: Put the animations in the project
+        run: |
+          cp anims-src/*.fbx Assets/Art/Anims/
+          rm -rf anims-src
+
+      - name: Cache Unity's imported files
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Linux-${{ hashFiles('Assets/Art/**/*.meta', 'Packages/**', 'ProjectSettings/**') }}-${{ github.sha }}
+          restore-keys: |
+            Library-Linux-${{ hashFiles('Assets/Art/**/*.meta', 'Packages/**', 'ProjectSettings/**') }}-
+            Library-Linux-
+
+      - name: Build for Linux
+        uses: game-ci/unity-builder@v6
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          unityVersion: auto
+          buildMethod: BunkerCI.BuildLinuxSim
+          buildName: Bunker
+          allowDirtyBuild: true
+
+      - name: Play a bots-only match (no screen)
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" build 2>/dev/null || true
+          ls -la build/Linux || true
+          chmod +x build/Linux/Bunker.x86_64
+          timeout 900 build/Linux/Bunker.x86_64 -batchmode -nographics -bunkerSim -logFile sim.log || echo "player exited with $?"
+          echo "================ BUNKER MATCH ================"
+          grep -a "\[Bunker\]" sim.log | sed 's/^.*\[Bunker\] //' | tail -600 || true
+          echo "================ ERRORS ================"
+          grep -a -i -B2 -A8 "exception\|error" sim.log | grep -v "Fallback handler" | head -150 || true
+
+  android:
+    needs: sim
+    if: always() && inputs.what != 'sim'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - name: Make room on the disk
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup
+
+      - uses: actions/checkout@v4
+
+      - name: Get the animations (private repo game1-anims)
+        uses: actions/checkout@v4
+        with:
+          repository: sudips5226/game1-anims
+          token: ${{ secrets.ANIMS_TOKEN }}
+          path: anims-src
+
+      - name: Put the animations in the project
+        run: |
+          cp anims-src/*.fbx Assets/Art/Anims/
+          rm -rf anims-src
+
+      - name: Cache Unity's imported files
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/Art/**/*.meta', 'Packages/**', 'ProjectSettings/**') }}-${{ github.sha }}
+          restore-keys: |
+            Library-Android-${{ hashFiles('Assets/Art/**/*.meta', 'Packages/**', 'ProjectSettings/**') }}-
+            Library-Android-
+
+      - name: Build the Android APK (and take pictures)
+        uses: game-ci/unity-builder@v6
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          unityVersion: auto
+          buildMethod: BunkerCI.BuildAndroid
+          buildName: Bunker
+          enableGpu: true
+          allowDirtyBuild: true
+
+      - name: Show what was built
+        if: always()
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" build Shots 2>/dev/null || true
+          ls -la build/Android Shots 2>/dev/null || true
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bunker-apk
+          path: build/Android/Bunker.apk
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Save the pictures to the bunker-pictures branch
+        if: always() && hashFiles('Shots/*.jpg') != ''
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd Shots
+          git init -q -b bunker-pictures
+          git add .
+          git -c user.name="github-actions" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Bunker pictures from run ${{ github.run_number }}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}" bunker-pictures
+
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bunker-pictures
+          path: Shots
+          retention-days: 14
+          if-no-files-found: ignore

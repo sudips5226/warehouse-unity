@@ -284,7 +284,7 @@ public static class TrialShots
         Render(cam, name, fov);
     }
 
-    static void Render(Camera cam, string name, float fov)
+    internal static void Render(Camera cam, string name, float fov)
     {
         cam.fieldOfView = fov;
         const int w = 1280, h = 720;

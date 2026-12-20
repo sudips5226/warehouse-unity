@@ -34,7 +34,7 @@ public class Fx : MonoBehaviour
             lr.enabled = false;
             tracers.Enqueue(lr);
         }
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < 32; i++)
         {
             var go = new GameObject("Sound");
             go.transform.SetParent(transform);
@@ -109,6 +109,11 @@ public class Fx : MonoBehaviour
     }
 
     public void Blood(Vector3 at, Vector3 normal) => Burst(blood, at, normal, 10);
+
+    /// A cloud of concrete dust (a ceiling coming down).
+    public void Dust(Vector3 at) => Burst(smoke, at, Vector3.down, 40);
+
+    static PhysicsMaterial bouncy;
 
     public void Shot(Soldier who, Transform muzzle, Vector3 end)
     {
@@ -199,13 +204,21 @@ public class Fx : MonoBehaviour
         rb.linearVelocity = dir * 14f + who.Velocity;
         var col = g.GetComponent<Collider>();
         foreach (var c in who.GetComponentsInChildren<Collider>()) Physics.IgnoreCollision(col, c);
+        // grenades bounce off concrete
+        if (bouncy == null) bouncy = new PhysicsMaterial("grenade") { bounciness = 0.45f, bounceCombine = PhysicsMaterialCombine.Maximum, dynamicFriction = 0.4f, staticFriction = 0.5f };
+        col.sharedMaterial = bouncy;
+        g.AddComponent<GrenadeClink>();
         yield return new WaitForSeconds(2.6f);
         Explode(g.transform.position, who);
         Destroy(g);
     }
 
-    void Explode(Vector3 at, Soldier thrower)
+    void Explode(Vector3 at, Soldier thrower) => Explode(at, thrower, 7f, 150f);
+
+    /// A blast: grenades (7 m, 150 at the centre) and tripwire charges. Walls stop it.
+    public void Explode(Vector3 at, Soldier thrower, float radius, float damage)
     {
+        if (Bunker.BunkerMatch.I != null) Bunker.SoundBus.Emit(at, 80f, Bunker.SoundKind.Explosion, thrower);
         Play(explosion, at, 1f);
         Burst(smoke, at + Vector3.up * 0.2f, Vector3.up, 30);
         Burst(sparks, at + Vector3.up * 0.1f, Vector3.up, 40);
@@ -221,9 +234,23 @@ public class Fx : MonoBehaviour
         {
             if (s.Dead) continue;
             float d = Vector3.Distance(s.transform.position + Vector3.up, at);
-            if (d > 7f) continue;
-            if (Physics.Linecast(at + Vector3.up * 0.3f, s.Eye, out var h) && h.collider.GetComponentInParent<Soldier>() != s) continue;
-            s.TakeHit(Mathf.Lerp(150f, 10f, d / 7f), thrower, false);
+            if (d > radius) continue;
+            if (Physics.Linecast(at + Vector3.up * 0.3f, s.Eye, out var h, ~0, QueryTriggerInteraction.Ignore) && h.collider.GetComponentInParent<Soldier>() != s) continue;
+            s.TakeHit(Mathf.Lerp(damage, 10f, d / radius), thrower, false);
         }
+    }
+}
+
+/// The clink of a grenade bouncing off a wall or the floor (and a noise bots can hear).
+public class GrenadeClink : MonoBehaviour
+{
+    float last;
+
+    void OnCollisionEnter(Collision c)
+    {
+        if (Time.time - last < 0.12f || c.relativeVelocity.magnitude < 1.5f) return;
+        last = Time.time;
+        Fx.I.Play(Fx.I.bounce, transform.position, Mathf.Clamp01(c.relativeVelocity.magnitude / 10f));
+        if (Bunker.BunkerMatch.I != null) Bunker.SoundBus.Emit(transform.position, 10f, Bunker.SoundKind.Grenade, null);
     }
 }
