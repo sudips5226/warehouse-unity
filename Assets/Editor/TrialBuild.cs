@@ -21,6 +21,7 @@ public static class TrialBuild
     public static void Generate()
     {
         AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        MixamoRig.Ensure();
         if (AssetDatabase.IsValidFolder("Assets/Generated")) AssetDatabase.DeleteAsset("Assets/Generated");
         AssetDatabase.CreateFolder("Assets", "Generated");
         AssetDatabase.CreateFolder("Assets/Generated", "Materials");

@@ -17,6 +17,13 @@ public static class AvatarFix
         var srcModel = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Anims/sprint forward.fbx");
         if (clip == null || srcModel == null || imported == null) return imported;
         var srcAvatar = AssetDatabase.LoadAllAssetsAtPath("Assets/Art/Anims/sprint forward.fbx").OfType<Avatar>().FirstOrDefault();
+        if (srcAvatar == null)
+        {
+            // the move files share the Mixamo T-pose skeleton (MixamoRig)
+            srcModel = AssetDatabase.LoadAssetAtPath<GameObject>(MixamoRig.Dir + "rig.fbx");
+            srcAvatar = AssetDatabase.LoadAllAssetsAtPath(MixamoRig.Dir + "rig.fbx").OfType<Avatar>().FirstOrDefault();
+            if (srcModel == null || srcAvatar == null) return imported;
+        }
         var controller = AnimatorController.CreateAnimatorControllerAtPath(Out + "knee_test.controller");
         controller.layers[0].stateMachine.AddState("clip").motion = clip;
 

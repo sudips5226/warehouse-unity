@@ -22,15 +22,27 @@ public class ImportRules : AssetPostprocessor
     static readonly string[] OneShot = { "start", "stop", "to prone", "prone to", "turn", "firing", "reload" };
 
     // Bump this whenever the rules below change, so Unity imports the files again (also from a cached Library).
-    public override uint GetVersion() => 4;
+    public override uint GetVersion() => 5;
 
     void OnPreprocessModel()
     {
         var mi = (ModelImporter)assetImporter;
+        if (assetPath.StartsWith(MixamoRig.Dir))
+        {
+            // one Mixamo skeleton without its move: stays in its T-pose (see MixamoRig)
+            mi.animationType = ModelImporterAnimationType.Human;
+            mi.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+            mi.importAnimation = false;
+            mi.materialImportMode = ModelImporterMaterialImportMode.None;
+            mi.optimizeGameObjects = false;
+            return;
+        }
         if (!assetPath.StartsWith(Soldier) && !assetPath.StartsWith(Anims))
             return;
         mi.animationType = ModelImporterAnimationType.Human;
-        mi.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+        // move files use the shared Mixamo T-pose once MixamoRig has set it; until then their own
+        if (!(assetPath.StartsWith(Anims) && mi.avatarSetup == ModelImporterAvatarSetup.CopyFromOther && mi.sourceAvatar != null))
+            mi.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
         mi.optimizeGameObjects = false;
         // the soldier keeps its material slots (named after its body parts) so the builder can dress each part
         mi.materialImportMode = assetPath.StartsWith(Soldier) ? ModelImporterMaterialImportMode.ImportViaMaterialDescription : ModelImporterMaterialImportMode.None;
