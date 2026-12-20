@@ -37,6 +37,8 @@ public class ImportRules : AssetPostprocessor
         if (assetPath.StartsWith(Soldier))
         {
             mi.importAnimation = false;
+            // the Rocketbox file says centimetres but its mesh is in metres; reading it as centimetres made a 2 cm soldier
+            mi.useFileScale = false;
             mi.globalScale = 1f;
         }
         else

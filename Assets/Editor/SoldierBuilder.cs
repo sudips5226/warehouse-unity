@@ -54,6 +54,11 @@ public static class SoldierBuilder
             r.quality = SkinQuality.Bone4;
         }
 
+        foreach (var r in renderers)
+            Debug.Log($"[Trial] soldier mesh {r.name}: bounds {r.bounds.size} root bone {(r.rootBone != null ? r.rootBone.name + " scale " + r.rootBone.lossyScale : "none")}");
+        var head = anim.GetBoneTransform(HumanBodyBones.Head);
+        Debug.Log($"[Trial] soldier head height {(head != null ? head.position.y.ToString("0.00") : "?")} m, human scale {anim.humanScale}");
+
         // rifle
         var rifle = BuildRifle(out var muzzle, out var foregrip);
         rifle.transform.SetParent(root.transform, false);

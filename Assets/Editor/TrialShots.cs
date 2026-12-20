@@ -18,6 +18,7 @@ public static class TrialShots
             return;
         }
         Directory.CreateDirectory(Dir);
+        Debug.Log($"[Trial] pictures with {SystemInfo.graphicsDeviceType} ({SystemInfo.graphicsDeviceName}), ASTC supported: {SystemInfo.SupportsTextureFormat(TextureFormat.ASTC_6x6)}");
         EditorSceneManager.OpenScene("Assets/Generated/Warehouse.unity");
         var cam = Camera.main;
         var probe = Object.FindAnyObjectByType<ReflectionProbe>();
@@ -50,6 +51,9 @@ public static class TrialShots
             s.transform.SetParent(group.transform);
             s.transform.SetPositionAndRotation(new Vector3(-9f + i * 2.2f, 0, 7f), Quaternion.Euler(0, 200f, 0));
             s.EditorPose(p.move, p.crouch, p.prone, p.low, p.pitch, p.trigger, p.secs);
+            var head = s.anim.GetBoneTransform(HumanBodyBones.Head);
+            var rh = s.anim.GetBoneTransform(HumanBodyBones.RightHand);
+            Debug.Log($"[Trial] pose {p.name}: head {(head != null ? head.position.ToString("F2") : "?")} right hand {(rh != null ? rh.position.ToString("F2") : "?")} rifle {s.gun.position:F2}");
             s.SetTeamLook(i % 2 == 0 ? new Color(0.82f, 0.9f, 1f) : new Color(1f, 0.88f, 0.74f));
         }
         View(cam, new Vector3(0f, 1.5f, 1.5f), new Vector3(0f, 0.9f, 7f), "soldiers_all", 62f);

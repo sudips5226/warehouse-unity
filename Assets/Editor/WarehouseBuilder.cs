@@ -83,6 +83,8 @@ public static class WarehouseBuilder
         m.SetFloat("_EnvironmentReflections", 1f);
         m.enableInstancing = false;
         AssetDatabase.CreateAsset(m, Out + "Materials/" + kind + ".mat");
+        var albedo = m.GetTexture("_BaseMap") as Texture2D;
+        Debug.Log($"[Trial] material {kind}: albedo {(albedo != null ? albedo.name + " " + albedo.format + " " + albedo.width : "MISSING")}, normal {(m.GetTexture("_BumpMap") != null ? "ok" : "MISSING")}");
         mats[kind] = m;
         return m;
     }
