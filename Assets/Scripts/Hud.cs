@@ -22,7 +22,8 @@ public class Hud : MonoBehaviour
     const float StickRadius = 110f;
 
     Vector2 lookDelta;
-    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality;
+    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality, peekL, peekR;
+    int peek;                      // -1 peeking left, 1 right, 0 standing straight
     Text ammoText, scoreText, feedText, fpsText, qualityText, healthText, centerText;
     Image healthFill, hitFlash, crossTop, crossBottom, crossLeft, crossRight, dot;
     bool aimToggle;
@@ -33,6 +34,7 @@ public class Hud : MonoBehaviour
     public bool Sprinting => sprintLock;
     public bool Firing => fireR.Held || fireL.Held;
     public bool Aiming => aimToggle;
+    public int Peek => peek;
 
     public static Hud Create(Soldier me)
     {
@@ -122,6 +124,8 @@ public class Hud : MonoBehaviour
         prone = Button(safe, "PRONE", new Vector2(1, 0), new Vector2(-300, 70), 100, new Color(1, 1, 1, 0.3f));
         reload = Button(safe, "RELOAD", new Vector2(1, 0), new Vector2(-560, 250), 100, new Color(1, 1, 1, 0.3f));
         grenade = Button(safe, "NADE", new Vector2(1, 0), new Vector2(-100, 650), 100, new Color(1, 1, 1, 0.3f));
+        peekL = Button(safe, "PEEK L", new Vector2(1, 0), new Vector2(-640, 430), 90, new Color(1, 1, 1, 0.3f));
+        peekR = Button(safe, "PEEK R", new Vector2(1, 0), new Vector2(-520, 560), 90, new Color(1, 1, 1, 0.3f));
         quality = Button(safe, "GFX", new Vector2(0, 1), new Vector2(70, -150), 90, new Color(1, 1, 1, 0.25f));
 
         ammoText = NewText("Ammo", safe, 44, TextAnchor.MiddleCenter, new Vector2(1, 0), new Vector2(-230, 400));
@@ -303,6 +307,12 @@ public class Hud : MonoBehaviour
         }
         if (aim.TakePress()) aimToggle = !aimToggle;
         if (me.Dead) aimToggle = false;
+        // peek: tap to lean out around cover, tap again (or the other side) to change
+        if (peekL.TakePress()) peek = peek == -1 ? 0 : -1;
+        if (peekR.TakePress()) peek = peek == 1 ? 0 : 1;
+        if (me.Dead || me.Prone) peek = 0;
+        peekL.image.color = peek == -1 ? new Color(1f, 0.85f, 0.3f, 0.6f) : peekL.baseColor;
+        peekR.image.color = peek == 1 ? new Color(1f, 0.85f, 0.3f, 0.6f) : peekR.baseColor;
         if (quality.TakePress()) { qualityLevel = (qualityLevel + 1) % 3; ApplyQuality(); }
 
         ammoText.text = me.Reloading ? "RELOAD" : $"{me.ammo} / {Soldier.MagSize}";

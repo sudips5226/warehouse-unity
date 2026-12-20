@@ -3,6 +3,8 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 
 /// Builds the soldier prefab: the Rocketbox body (Humanoid), an M4-style rifle made from parts, and an
 /// Animator Controller that blends the Mixamo moves (8-way walk/run/sprint, crouch, prone, jump, deaths)
@@ -14,7 +16,6 @@ public static class SoldierBuilder
 
     public static Soldier Build()
     {
-        var controller = BuildController();
         var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Soldier/soldier.fbx");
         var root = new GameObject("Soldier");
         var cc = root.AddComponent<CharacterController>();
@@ -31,10 +32,16 @@ public static class SoldierBuilder
         body.transform.SetParent(root.transform, false);
         var anim = body.GetComponent<Animator>();
         if (anim == null) anim = body.AddComponent<Animator>();
-        anim.runtimeAnimatorController = controller;
         anim.applyRootMotion = false;
         var importedAvatar = AssetDatabase.LoadAllAssetsAtPath("Assets/Art/Soldier/soldier.fbx").OfType<Avatar>().FirstOrDefault();
         if (importedAvatar != null) anim.avatar = importedAvatar;
+        // sampling the moves poses the bones; put them back afterwards so the prefab keeps its rest pose
+        var saved = body.GetComponentsInChildren<Transform>().Select(x => (x, x.localPosition, x.localRotation, x.localScale)).ToList();
+        CheckClips(anim);
+        steps = StepPhases(anim);
+        foreach (var (x, lp, lr, ls) in saved) { x.localPosition = lp; x.localRotation = lr; x.localScale = ls; }
+        var controller = BuildController();
+        anim.runtimeAnimatorController = controller;
         Debug.Log($"[Trial] soldier avatar: {(anim.avatar != null ? anim.avatar.name : "none")} human={anim.avatar != null && anim.avatar.isHuman} valid={anim.avatar != null && anim.avatar.isValid}");
 
         // dress each body part
@@ -259,6 +266,101 @@ public static class SoldierBuilder
         }
     }
 
+    // ------------------------------------------------------------------ lining up the steps
+
+    // the eight directions: file name part, and the way it travels (x = right, y = forward)
+    static readonly (string part, Vector2 dir)[] Directions =
+    {
+        ("forward", new Vector2(0, 1)), ("forward left", new Vector2(-0.7071f, 0.7071f)), ("left", new Vector2(-1, 0)),
+        ("backward left", new Vector2(-0.7071f, -0.7071f)), ("backward", new Vector2(0, -1)),
+        ("backward right", new Vector2(0.7071f, -0.7071f)), ("right", new Vector2(1, 0)), ("forward right", new Vector2(0.7071f, 0.7071f)),
+    };
+    static readonly string[] Gaits = { "walk", "run", "sprint", "walk crouching" };
+
+    static Dictionary<string, float> steps = new Dictionary<string, float>();
+
+    /// Plays a clip on the soldier at a given time (Editor, no play mode needed).
+    static void Pose(Animator anim, AnimationClip clip, float t)
+    {
+        var graph = PlayableGraph.Create("pose");
+        graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+        var output = AnimationPlayableOutput.Create(graph, "out", anim);
+        var p = AnimationClipPlayable.Create(graph, clip);
+        p.SetApplyFootIK(false);
+        p.SetTime(t);
+        output.SetSourcePlayable(p);
+        graph.Evaluate(0f);
+        graph.Destroy();
+    }
+
+    /// For each moving clip: how far into its cycle the left foot is furthest ahead (in the way it travels),
+    /// as a fraction of the cycle. Each clip in a blend tree is started there, so blending two directions
+    /// (moving diagonally, or turning while running) mixes left step with left step; otherwise the legs
+    /// scissor or stiffen. The Godot build does the same.
+    static Dictionary<string, float> StepPhases(Animator anim)
+    {
+        var result = new Dictionary<string, float>();
+        var lf = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+        var rf = anim.GetBoneTransform(HumanBodyBones.RightFoot);
+        if (lf == null || rf == null) { Debug.LogWarning("[Trial] no feet on the soldier, steps not lined up"); return result; }
+        var mode = anim.cullingMode;
+        anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        var sb = new System.Text.StringBuilder("[Trial] step phases:");
+        foreach (var gait in Gaits)
+            foreach (var (part, dir) in Directions)
+            {
+                string file = gait + " " + part;
+                var clip = Clip(file);
+                if (clip == null) continue;
+                const int n = 48;
+                var values = new float[n];
+                var travel = new Vector3(dir.x, 0, dir.y);
+                for (int i = 0; i < n; i++)
+                {
+                    Pose(anim, clip, clip.length * i / n);
+                    Vector3 l = anim.transform.InverseTransformPoint(lf.position), r = anim.transform.InverseTransformPoint(rf.position);
+                    values[i] = Vector3.Dot(l - r, travel);
+                }
+                float mean = values.Average(), re = 0, im = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    float ang = Mathf.PI * 2 * i / n;
+                    re += (values[i] - mean) * Mathf.Cos(ang);
+                    im += (values[i] - mean) * Mathf.Sin(ang);
+                }
+                float swing = 2f * Mathf.Sqrt(re * re + im * im) / n;   // how far the feet swing (m)
+                float phase = Mathf.Repeat(Mathf.Atan2(im, re) / (Mathf.PI * 2), 1f);
+                if (swing > 0.05f) result[file] = phase;
+                sb.Append($" {file}={phase:0.00}({swing:0.00}m)");
+            }
+        Debug.Log(sb.ToString());
+        anim.cullingMode = mode;
+        anim.Rebind();
+        return result;
+    }
+
+    /// Checks that the moves play in place: the hips should stay over the soldier through a run cycle.
+    static void CheckClips(Animator anim)
+    {
+        var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+        if (hips == null) return;
+        foreach (var file in new[] { "run forward", "walk forward", "sprint forward", "walk crouching forward", "Prone Forward", "death from the front" })
+        {
+            var clip = Clip(file);
+            if (clip == null) continue;
+            var st = AnimationUtility.GetAnimationClipSettings(clip);
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i <= 4; i++)
+            {
+                Pose(anim, clip, clip.length * i / 4f * 0.98f);
+                Vector3 h = anim.transform.InverseTransformPoint(hips.position);
+                sb.Append($" ({h.x:0.00},{h.y:0.00},{h.z:0.00})");
+            }
+            Debug.Log($"[Trial] clip {file}: {clip.length:0.00}s loop {st.loopTime} travel-in-pose {st.loopBlendPositionXZ} hips over time{sb}");
+        }
+        anim.Rebind();
+    }
+
     // ------------------------------------------------------------------ animator
 
     static AnimationClip Clip(string file)
@@ -272,7 +374,18 @@ public static class SoldierBuilder
     static void Add2D(BlendTree t, string file, float x, float z)
     {
         var c = Clip(file);
-        if (c != null) t.AddChild(c, new Vector2(x, z));
+        if (c == null) return;
+        t.AddChild(c, new Vector2(x, z));
+        Phase(t, file);
+    }
+
+    /// Starts the newest child of the tree where its left foot leads (see StepPhases).
+    static void Phase(BlendTree t, string file)
+    {
+        if (!steps.TryGetValue(file, out var phase)) return;
+        var kids = t.children;
+        kids[kids.Length - 1].cycleOffset = phase;
+        t.children = kids;
     }
 
     /// Walk at 1.77 m/s, run at 4.42, sprint at 6.63: the blend tree positions are those real speeds,
@@ -281,7 +394,7 @@ public static class SoldierBuilder
     {
         var t = new BlendTree { name = "Standing", blendType = BlendTreeType.FreeformDirectional2D, blendParameter = "MoveX", blendParameterY = "MoveZ" };
         AssetDatabase.AddObjectToAsset(t, ac);
-        Add2D(t, "idle", 0, 0);
+        Add2D(t, "idle aiming", 0, 0);
         float w = Soldier.WalkSpeed, wd = w * 0.7071f, r = Soldier.RunSpeed, rd = r * 0.7071f, s = Soldier.SprintSpeed, sd = s * 0.7071f;
         Add2D(t, "walk forward", 0, w); Add2D(t, "walk backward", 0, -w); Add2D(t, "walk left", -w, 0); Add2D(t, "walk right", w, 0);
         Add2D(t, "walk forward left", -wd, wd); Add2D(t, "walk forward right", wd, wd); Add2D(t, "walk backward left", -wd, -wd); Add2D(t, "walk backward right", wd, -wd);
@@ -291,11 +404,25 @@ public static class SoldierBuilder
         return t;
     }
 
+    /// Running free (out of a fight): the body faces the way it goes, so only the forward moves. Past a walk
+    /// it's the long-stride sprint, slowed down for running (the soldier sets "Pace"); the tactical jog with the
+    /// rifle up is kept for fights.
+    static BlendTree FreeRun(AnimatorController ac)
+    {
+        var t = new BlendTree { name = "Free run", blendType = BlendTreeType.Simple1D, blendParameter = "Speed", useAutomaticThresholds = false };
+        AssetDatabase.AddObjectToAsset(t, ac);
+        var idle = Clip("idle aiming"); var walk = Clip("walk forward"); var sprint = Clip("sprint forward");
+        if (idle != null) t.AddChild(idle, 0f);
+        if (walk != null) { t.AddChild(walk, Soldier.WalkSpeed); Phase(t, "walk forward"); }
+        if (sprint != null) { t.AddChild(sprint, Soldier.RunSpeed); Phase(t, "sprint forward"); }
+        return t;
+    }
+
     static BlendTree Crouching(AnimatorController ac)
     {
         var t = new BlendTree { name = "Crouching", blendType = BlendTreeType.FreeformDirectional2D, blendParameter = "MoveX", blendParameterY = "MoveZ" };
         AssetDatabase.AddObjectToAsset(t, ac);
-        Add2D(t, "idle crouching", 0, 0);
+        Add2D(t, "idle crouching aiming", 0, 0);
         float c = Soldier.CrouchSpeed, cd = c * 0.7071f;
         Add2D(t, "walk crouching forward", 0, c); Add2D(t, "walk crouching backward", 0, -c); Add2D(t, "walk crouching left", -c, 0); Add2D(t, "walk crouching right", c, 0);
         Add2D(t, "walk crouching forward left", -cd, cd); Add2D(t, "walk crouching forward right", cd, cd);
@@ -323,13 +450,20 @@ public static class SoldierBuilder
         ac.AddParameter("Crouch", AnimatorControllerParameterType.Bool);
         ac.AddParameter("Prone", AnimatorControllerParameterType.Bool);
         ac.AddParameter("Grounded", AnimatorControllerParameterType.Bool);
+        ac.AddParameter("Combat", AnimatorControllerParameterType.Bool);
+        ac.AddParameter("Speed", AnimatorControllerParameterType.Float);
+        ac.AddParameter("Pace", AnimatorControllerParameterType.Float);
         ac.AddParameter("Dead", AnimatorControllerParameterType.Bool);
         ac.AddParameter("DeathIndex", AnimatorControllerParameterType.Int);
         ac.AddParameter("Reload", AnimatorControllerParameterType.Trigger);
         ac.AddParameter("Throw", AnimatorControllerParameterType.Trigger);
         ac.AddParameter("Hit", AnimatorControllerParameterType.Trigger);
         var ps = ac.parameters;
-        foreach (var p in ps) if (p.name == "Grounded") p.defaultBool = true;
+        foreach (var p in ps)
+        {
+            if (p.name == "Grounded" || p.name == "Combat") p.defaultBool = true;
+            if (p.name == "Pace") p.defaultFloat = 1f;
+        }
         ac.parameters = ps;
 
         // ---- base layer: the whole body ----
@@ -339,6 +473,10 @@ public static class SoldierBuilder
         var sm = ac.layers[0].stateMachine;
         var stand = sm.AddState("Standing", new Vector3(300, 0));
         stand.motion = Standing(ac);
+        var free = sm.AddState("Free run", new Vector3(50, 120));
+        free.motion = FreeRun(ac);
+        free.speedParameterActive = true;
+        free.speedParameter = "Pace";
         var crouch = sm.AddState("Crouching", new Vector3(300, 120));
         crouch.motion = Crouching(ac);
         var toProne = sm.AddState("Getting down", new Vector3(550, 120));
@@ -351,6 +489,11 @@ public static class SoldierBuilder
         air.motion = Clip("jump loop");
         sm.defaultState = stand;
 
+        T(free, crouch, 0.2f, ("Crouch", true));
+        T(free, toProne, 0.15f, ("Prone", true));
+        T(free, air, 0.12f, ("Grounded", false));
+        T(free, stand, 0.2f, ("Combat", true));
+        T(stand, free, 0.25f, ("Combat", false), ("Crouch", false), ("Prone", false));
         T(stand, crouch, 0.2f, ("Crouch", true));
         T(crouch, stand, 0.2f, ("Crouch", false), ("Prone", false));
         T(stand, toProne, 0.15f, ("Prone", true));

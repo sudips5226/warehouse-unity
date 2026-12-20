@@ -21,6 +21,9 @@ public class ImportRules : AssetPostprocessor
     // Moves that play once even though their name matches a looping word.
     static readonly string[] OneShot = { "start", "stop", "to prone", "prone to", "turn", "firing", "reload" };
 
+    // Bump this whenever the rules below change, so Unity imports the files again (also from a cached Library).
+    public override uint GetVersion() => 4;
+
     void OnPreprocessModel()
     {
         var mi = (ModelImporter)assetImporter;
@@ -61,15 +64,21 @@ public class ImportRules : AssetPostprocessor
             c.name = System.IO.Path.GetFileNameWithoutExtension(assetPath);
             c.loopTime = loop;
             c.loopPose = loop;
-            // in place: the body's turn, height and travel stay in the pose; the script moves the soldier
+            // The body's turn and height stay in the pose (height from the feet, so lying down puts the
+            // body on the floor instead of half under it).
             c.lockRootRotation = true;
-            c.lockRootHeightY = true;
-            c.lockRootPositionXZ = true;
             c.keepOriginalOrientation = true;
-            // height from the feet, so lying down puts the body on the floor instead of half under it
+            c.lockRootHeightY = true;
             c.keepOriginalPositionY = false;
             c.heightFromFeet = true;
-            c.keepOriginalPositionXZ = true;
+            // Travel: the Mixamo moves carry the hips forward as the soldier walks. That travel must NOT be
+            // kept in the pose, or the body runs ahead of the soldier and snaps back at every loop. Left out
+            // of the pose it becomes root motion, which the game ignores (the script moves the soldier), so
+            // the body stays centred over the soldier and keeps its sway. Only the deaths keep their travel,
+            // so a falling body lands where it falls.
+            bool death = name.StartsWith("death");
+            c.lockRootPositionXZ = death;
+            c.keepOriginalPositionXZ = death;
         }
         mi.clipAnimations = clips;
     }

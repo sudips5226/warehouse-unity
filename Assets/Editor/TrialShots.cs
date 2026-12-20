@@ -31,43 +31,45 @@ public static class TrialShots
         View(cam, new Vector3(-5.5f, 1.6f, -1.5f), new Vector3(-8f, 1.5f, -7f), "hall_rack");
 
         // soldiers in a row, each in one pose
-        var poses = new (string name, Vector3 move, bool crouch, bool prone, float low, float pitch, string trigger, float secs)[]
+        float rd = Soldier.RunSpeed * 0.7071f;
+        var poses = new (string name, Vector3 move, bool crouch, bool prone, float low, float pitch, string trigger, float secs, float lean)[]
         {
-            ("aim", Vector3.zero, false, false, 0f, 0f, null, 1f),
-            ("aim up", Vector3.zero, false, false, 0f, 25f, null, 1f),
-            ("walk", new Vector3(0, 0, Soldier.WalkSpeed), false, false, 0f, 0f, null, 1.3f),
-            ("run", new Vector3(0, 0, Soldier.RunSpeed), false, false, 1f, 0f, null, 1.1f),
-            ("sprint", new Vector3(0, 0, Soldier.SprintSpeed), false, false, 1f, 0f, null, 1.1f),
-            ("strafe", new Vector3(Soldier.RunSpeed, 0, 0), false, false, 0f, 0f, null, 1.1f),
-            ("crouch", Vector3.zero, true, false, 0f, 0f, null, 1.5f),
-            ("prone", Vector3.zero, false, true, 0f, 0f, null, 3.5f),
-            ("reload", Vector3.zero, false, false, 0f, 0f, "Reload", 2.0f),
+            ("aim", Vector3.zero, false, false, 0f, 0f, null, 1f, 0f),
+            ("aim up", Vector3.zero, false, false, 0f, 25f, null, 1f, 0f),
+            ("walk", new Vector3(0, 0, Soldier.WalkSpeed), false, false, 0f, 0f, null, 1.3f, 0f),
+            ("run free", new Vector3(0, 0, Soldier.RunSpeed), false, false, 1f, 0f, null, 1.1f, 0f),
+            ("sprint", new Vector3(0, 0, Soldier.SprintSpeed), false, false, 1f, 0f, null, 1.1f, 0f),
+            ("strafe", new Vector3(Soldier.RunSpeed, 0, 0), false, false, 0f, 0f, null, 1.1f, 0f),
+            ("diagonal", new Vector3(-rd, 0, rd), false, false, 0f, 0f, null, 1.25f, 0f),
+            ("crouch walk", new Vector3(0, 0, Soldier.CrouchSpeed), true, false, 0f, 0f, null, 1.5f, 0f),
+            ("prone", Vector3.zero, false, true, 0f, 0f, null, 3.5f, 0f),
+            ("reload", Vector3.zero, false, false, 0f, 0f, "Reload", 2.0f, 0f),
+            ("peek right", Vector3.zero, false, false, 0f, 0f, null, 1f, 1f),
         };
+        const float gap = 1.8f, x0 = -9f;
         var group = new GameObject("lineup");
         for (int i = 0; i < poses.Length; i++)
         {
             var p = poses[i];
             var s = (Soldier)PrefabUtility.InstantiatePrefab(prefab);
             s.transform.SetParent(group.transform);
-            s.transform.SetPositionAndRotation(new Vector3(-9f + i * 2.2f, 0, 13.8f), Quaternion.Euler(0, 200f, 0));
-            s.EditorPose(p.move, p.crouch, p.prone, p.low, p.pitch, p.trigger, p.secs);
+            s.transform.SetPositionAndRotation(new Vector3(x0 + i * gap, 0, 13.8f), Quaternion.Euler(0, 200f, 0));
+            s.EditorPose(p.move, p.crouch, p.prone, p.low, p.pitch, p.trigger, p.secs, p.lean);
             var head = s.anim.GetBoneTransform(HumanBodyBones.Head);
             var rh = s.anim.GetBoneTransform(HumanBodyBones.RightHand);
-            if (i == 0)
-                foreach (var br in s.bodyRenderers)
-                {
-                    var smr = br as SkinnedMeshRenderer;
-                    Debug.Log($"[Trial] body renderer {br.name}: enabled {br.enabled}, active {br.gameObject.activeInHierarchy}, bounds {br.bounds.center:F2} {br.bounds.size:F2}, verts {(smr != null && smr.sharedMesh != null ? smr.sharedMesh.vertexCount : -1)}, shader {br.sharedMaterial?.shader?.name}, layer {br.gameObject.layer}");
-                }
-            Debug.Log($"[Trial] pose {p.name}: head {(head != null ? head.position.ToString("F2") : "?")} right hand {(rh != null ? rh.position.ToString("F2") : "?")} rifle {s.gun.position:F2}");
+            var hips = s.anim.GetBoneTransform(HumanBodyBones.Hips);
+            Vector3 hipsLocal = hips != null ? s.transform.InverseTransformPoint(hips.position) : Vector3.zero;
+            Debug.Log($"[Trial] pose {p.name}: hips over the soldier at ({hipsLocal.x:0.00}, {hipsLocal.y:0.00}, {hipsLocal.z:0.00}), head {(head != null ? head.position.ToString("F2") : "?")} right hand {(rh != null ? rh.position.ToString("F2") : "?")} rifle {s.gun.position:F2}");
             s.SetTeamLook(i % 2 == 0 ? new Color(0.82f, 0.9f, 1f) : new Color(1f, 0.88f, 0.74f));
         }
-        View(cam, new Vector3(0f, 2.6f, 6.5f), new Vector3(0f, 0.8f, 13.8f), "soldiers_all", 70f);
-        View(cam, new Vector3(-7.9f, 1.4f, 12.1f), new Vector3(-7.9f, 1.0f, 13.8f), "soldiers_close_1", 50f);
-        View(cam, new Vector3(-3.5f, 1.4f, 12.1f), new Vector3(-3.5f, 0.9f, 13.8f), "soldiers_close_2", 50f);
-        View(cam, new Vector3(0.9f, 1.4f, 12.1f), new Vector3(0.9f, 0.9f, 13.8f), "soldiers_close_3", 50f);
-        View(cam, new Vector3(5.3f, 1.2f, 12.1f), new Vector3(5.3f, 0.5f, 13.8f), "soldiers_close_4", 50f);
-        View(cam, new Vector3(8.6f, 1.4f, 12.3f), new Vector3(8.6f, 1.0f, 13.8f), "soldiers_close_5", 45f);
+        View(cam, new Vector3(0f, 2.8f, 5.0f), new Vector3(0f, 0.8f, 13.8f), "soldiers_all", 70f);
+        for (int k = 0; k * 2 < poses.Length; k++)
+        {
+            int a = k * 2, b = Mathf.Min(a + 1, poses.Length - 1);
+            float cx = x0 + (a + b) * 0.5f * gap;
+            bool low = poses[a].prone || poses[b].prone;
+            View(cam, new Vector3(cx, low ? 1.1f : 1.4f, 11.9f), new Vector3(cx, low ? 0.4f : 0.9f, 13.8f), "soldiers_close_" + (k + 1), 52f);
+        }
         Object.DestroyImmediate(group);
 
         // what you see in a match: your soldier from over the right shoulder, aiming down the hall

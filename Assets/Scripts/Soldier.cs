@@ -25,6 +25,7 @@ public class Soldier : MonoBehaviour
     [HideInInspector] public bool wantSprint, wantFire, wantAim, wantJump;
     [HideInInspector] public Vector3 aimPoint;    // what the shots fly to
     [HideInInspector] public bool hasAimPoint;
+    [HideInInspector] public int leanTarget;      // peeking: -1 left, 0 straight, 1 right
 
     // ---- state ----
     public float health = 100f;
@@ -61,15 +62,23 @@ public class Soldier : MonoBehaviour
     Pose gunPose;                 // rifle pose from the IK pass, in this soldier's space
     Transform rHand, rUpperArm, head;
     float kick;
+    float lean;                   // -1..1, smoothed from leanTarget
+    Transform[] spineBones;       // bent sideways when peeking
+    Transform chestTop;           // the last of them: the arms hang from it
+
+    // peeking (from the Godot build): the upper body bends about 28 degrees at the waist, the head stays a little more upright
+    const float LeanAngle = 28f, LeanShift = 0.42f;
 
     static readonly int MoveX = Animator.StringToHash("MoveX"), MoveZ = Animator.StringToHash("MoveZ");
     static readonly int CrouchP = Animator.StringToHash("Crouch"), ProneP = Animator.StringToHash("Prone");
     static readonly int GroundedP = Animator.StringToHash("Grounded"), DeadP = Animator.StringToHash("Dead");
     static readonly int DeathIndexP = Animator.StringToHash("DeathIndex"), ReloadP = Animator.StringToHash("Reload");
     static readonly int ThrowP = Animator.StringToHash("Throw"), HitP = Animator.StringToHash("Hit");
+    static readonly int CombatP = Animator.StringToHash("Combat"), SpeedP = Animator.StringToHash("Speed"), PaceP = Animator.StringToHash("Pace");
 
     public bool InCombat => Time.time < combatUntil;
-    public Vector3 Eye => transform.position + Vector3.up * EyeHeight;
+    public Vector3 Eye => transform.position + Vector3.up * EyeHeight + transform.right * (lean * LeanShift);
+    public float Lean => lean;
     public float EyeHeight => Prone ? 0.45f : Crouched ? 1.15f : 1.6f;
     public Vector3 Velocity => velocity;
 
@@ -84,6 +93,14 @@ public class Soldier : MonoBehaviour
         rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
         rUpperArm = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
         head = anim.GetBoneTransform(HumanBodyBones.Head);
+        var spine = new System.Collections.Generic.List<Transform>();
+        foreach (var b in new[] { HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest })
+        {
+            var t = anim.GetBoneTransform(b);
+            if (t != null) spine.Add(t);
+        }
+        spineBones = spine.ToArray();
+        chestTop = spineBones.Length > 0 ? spineBones[spineBones.Length - 1] : null;
         var relay = anim.gameObject.GetComponent<SoldierIK>();
         if (relay == null) relay = anim.gameObject.AddComponent<SoldierIK>();
         relay.owner = this;
@@ -173,13 +190,45 @@ public class Soldier : MonoBehaviour
         float wantLow = (!InCombat && !wantAim && velocity.magnitude > 2.5f && !Prone) ? 1f : 0f;
         lowered = Mathf.MoveTowards(lowered, wantLow, dt * 3f);
 
+        // peeking: not while lying down, running free or dead
+        float wantLean = (Prone || (!InCombat && !wantAim && velocity.magnitude > 2.5f)) ? 0f : Mathf.Clamp(leanTarget, -1, 1);
+        lean = Mathf.MoveTowards(lean, wantLean, dt * 4f);
+
         // animation: the move in the soldier's own frame, in metres a second (the blend trees use the clip speeds)
         Vector3 local = Quaternion.Euler(0, -bodyYaw, 0) * velocity;
-        anim.SetFloat(MoveX, local.x, 0.08f, dt);
-        anim.SetFloat(MoveZ, local.z, 0.08f, dt);
+        SetMoveParams(local, !(InCombat || wantAim || Crouched || Prone), dt);
         anim.SetBool(CrouchP, Crouched);
         anim.SetBool(ProneP, Prone);
         anim.SetBool(GroundedP, cc.isGrounded || vy > -3f && vy < 0f);
+    }
+
+    /// Free running (out of a fight): the body turns to run the way it's going and plays the forward moves,
+    /// the long-stride sprint slowed down for a run, the way the Godot build does it. In a fight (or crouched):
+    /// the 8-way moves, with the body facing the aim.
+    void SetMoveParams(Vector3 local, bool free, float dt)
+    {
+        float damp = dt > 0f ? 0.08f : 0f;
+        float speed = new Vector2(local.x, local.z).magnitude;
+        if (dt > 0f)
+        {
+            anim.SetFloat(MoveX, local.x, damp, dt);
+            anim.SetFloat(MoveZ, local.z, damp, dt);
+            anim.SetFloat(SpeedP, speed, damp, dt);
+        }
+        else
+        {
+            anim.SetFloat(MoveX, local.x);
+            anim.SetFloat(MoveZ, local.z);
+            anim.SetFloat(SpeedP, speed);
+        }
+        anim.SetBool(CombatP, !free);
+        // the free-run tree: idle at 0, walk at WalkSpeed, sprint clip from RunSpeed; play the clips at the pace that keeps the feet planted
+        float clipSpeed;
+        if (speed <= WalkSpeed) clipSpeed = WalkSpeed;
+        else if (speed < RunSpeed) clipSpeed = Mathf.Lerp(WalkSpeed, SprintSpeed, (speed - WalkSpeed) / (RunSpeed - WalkSpeed));
+        else clipSpeed = SprintSpeed;
+        float pace = speed > 0.3f ? Mathf.Clamp(speed / clipSpeed, 0.6f, 1.6f) : 1f;
+        anim.SetFloat(PaceP, free ? pace : 1f);
     }
 
     public void SetCrouch(bool on)
@@ -370,7 +419,26 @@ public class Soldier : MonoBehaviour
         if (rUpperArm != null)
             shoulderLocal = Vector3.Lerp(shoulderLocal, transform.InverseTransformPoint(rUpperArm.position), 0.5f);
         if (gun == null || rHand == null) return;
+        PlaceGun();
+        ApplyLean();
+    }
 
+    /// Peeking: bend the spine sideways (the legs stay put), and take the rifle along with the chest so
+    /// the hands stay on it. The head bends back a little so the eyes stay level-ish.
+    void ApplyLean()
+    {
+        if (Mathf.Abs(lean) < 0.001f || chestTop == null || Dead) return;
+        Matrix4x4 before = chestTop.localToWorldMatrix;
+        Vector3 axis = transform.forward;
+        float each = -lean * LeanAngle / spineBones.Length;     // negative = towards the soldier's right
+        foreach (var b in spineBones) b.rotation = Quaternion.AngleAxis(each, axis) * b.rotation;
+        if (head != null) head.rotation = Quaternion.AngleAxis(lean * LeanAngle * 0.3f, axis) * head.rotation;
+        Matrix4x4 moved = chestTop.localToWorldMatrix * before.inverse;
+        gun.SetPositionAndRotation(moved.MultiplyPoint3x4(gun.position), moved.rotation * gun.rotation);
+    }
+
+    void PlaceGun()
+    {
         Matrix4x4 ikWorld = Matrix4x4.TRS(transform.TransformPoint(gunPose.position), transform.rotation * gunPose.rotation, Vector3.one);
         if (Dead)
         {
@@ -401,7 +469,7 @@ public class Soldier : MonoBehaviour
 #if UNITY_EDITOR
     /// For pictures made in the Editor (TrialShots): put this soldier in a pose without playing the game.
     /// local = the move in the soldier's own frame (m/s); lowered = rifle carried low; trigger = "Reload" or "Throw".
-    public void EditorPose(Vector3 local, bool crouch, bool prone, float lowRifle, float pitch, string trigger, float seconds)
+    public void EditorPose(Vector3 local, bool crouch, bool prone, float lowRifle, float pitch, string trigger, float seconds, float leanTo = 0f)
     {
         Init();
         Start();
@@ -417,8 +485,8 @@ public class Soldier : MonoBehaviour
         anim.SetBool(CrouchP, crouch);
         anim.SetBool(ProneP, prone);
         anim.SetBool(GroundedP, true);
-        anim.SetFloat(MoveX, local.x);
-        anim.SetFloat(MoveZ, local.z);
+        lean = leanTo;
+        SetMoveParams(local, lowRifle > 0.5f && !crouch && !prone, 0f);
         float t = 0f;
         bool fired = false;
         while (t < seconds)

@@ -15,6 +15,7 @@ public class PlayerDriver : MonoBehaviour
     Vector3 pivotSmooth;
     float lastStep;
     bool stepLeft;
+    int keyPeek;
 
     const float LookSens = 0.16f;          // degrees per screen point dragged
     const float NormalFov = 62f, AimFov = 44f;
@@ -52,6 +53,8 @@ public class PlayerDriver : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.R)) me.Reload();
         if (Input.GetKeyDown(KeyCode.G)) me.ThrowGrenade();
         if (Input.GetKeyDown(KeyCode.Space)) me.wantJump = true;
+        if (Input.GetKeyDown(KeyCode.Q)) keyPeek = keyPeek == -1 ? 0 : -1;
+        if (Input.GetKeyDown(KeyCode.E)) keyPeek = keyPeek == 1 ? 0 : 1;
         bool mouseFire = Input.GetMouseButton(0);
 #else
         bool mouseFire = false;
@@ -62,6 +65,7 @@ public class PlayerDriver : MonoBehaviour
         me.wantAim = hud.Aiming;
         me.aimYaw = yaw;
         me.aimPitch = pitch;
+        me.leanTarget = hud.Peek != 0 ? hud.Peek : keyPeek;
 
         if (hud.TakeJump()) me.wantJump = true;
         if (hud.TakeCrouch()) me.SetCrouch(!me.Crouched);
@@ -78,6 +82,16 @@ public class PlayerDriver : MonoBehaviour
         // the camera sits behind your right shoulder; closer and tighter when aiming
         float eye = me.Dead ? 1.0f : me.EyeHeight;
         Vector3 pivot = transform.position + Vector3.up * (eye + 0.05f);
+        // peeking: the view slides to that side with the head, cut short by a wall there
+        if (Mathf.Abs(me.Lean) > 0.01f)
+        {
+            Vector3 sideDir = transform.right * Mathf.Sign(me.Lean);
+            float want = Mathf.Abs(me.Lean) * 0.42f;
+            if (Physics.SphereCast(pivot, 0.15f, sideDir, out var wall, want + 0.2f, ~0, QueryTriggerInteraction.Ignore)
+                && wall.collider.GetComponentInParent<Soldier>() != me)
+                want = Mathf.Min(want, Mathf.Max(0f, wall.distance - 0.2f));
+            pivot += sideDir * want;
+        }
         pivotSmooth = Vector3.Lerp(pivotSmooth, pivot, 1f - Mathf.Exp(-14f * Time.deltaTime));
         float wantDist = me.wantAim ? 1.15f : (me.Prone ? 2.2f : 2.6f);
         float shoulder = me.wantAim ? 0.42f : 0.55f;
