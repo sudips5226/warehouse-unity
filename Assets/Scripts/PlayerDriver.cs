@@ -96,6 +96,16 @@ public class PlayerDriver : MonoBehaviour
         float wantDist = me.wantAim ? 1.15f : (me.Prone ? 2.2f : 2.6f);
         float shoulder = me.wantAim ? 0.42f : 0.55f;
         Quaternion rot = Quaternion.Euler(-pitch, yaw, 0);
+        // practice ground: look at your soldier from the side or the front to check the moves
+        int view = hud.View;
+        if (view != 0)
+        {
+            // round the body (which turns to run the way it goes), not round where you aim
+            rot = Quaternion.Euler(12f, transform.eulerAngles.y + (view == 1 ? -90f : 180f), 0);
+            wantDist = me.Prone ? 2.6f : 3.4f;
+            shoulder = 0f;
+            pivotSmooth = transform.position + Vector3.up * (me.Prone ? 0.5f : me.Crouched ? 0.8f : 1.05f);
+        }
         Vector3 side = rot * Vector3.right * shoulder;
         Vector3 back = rot * Vector3.back;
         // keep the camera out of walls
@@ -108,6 +118,13 @@ public class PlayerDriver : MonoBehaviour
         fov = Mathf.Lerp(fov, me.wantAim ? AimFov : NormalFov, 1f - Mathf.Exp(-12f * Time.deltaTime));
         cam.fieldOfView = fov;
 
+        if (view != 0)
+        {
+            // the camera isn't behind you: shots go where the soldier aims
+            me.aimPoint = me.Eye + Quaternion.Euler(-pitch, yaw, 0) * Vector3.forward * 100f;
+            me.hasAimPoint = true;
+            return;
+        }
         // what the crosshair points at, so bullets go where you look (not where the rifle happens to point)
         Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f));
         ray.origin += ray.direction * (camDist + 0.4f);

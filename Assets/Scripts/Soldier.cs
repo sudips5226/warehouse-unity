@@ -231,6 +231,28 @@ public class Soldier : MonoBehaviour
         anim.SetFloat(PaceP, free ? pace : 1f);
     }
 
+    /// What the soldier is doing, in words, for the practice ground (so you can say which move looks wrong).
+    public string MoveReport()
+    {
+        if (Dead) return "DEAD";
+        string posture = Prone ? (Time.time < proneSwitch ? "GETTING DOWN/UP" : "PRONE") : Crouched ? "CROUCHED" : !cc.isGrounded ? "IN THE AIR" : "STANDING";
+        Vector3 local = Quaternion.Euler(0, -bodyYaw, 0) * velocity;
+        float speed = new Vector2(local.x, local.z).magnitude;
+        string gait = speed < 0.3f ? "still" : Prone ? "crawl" : Crouched ? "crouch walk" : speed < 3f ? "walk" : speed < 5.5f ? "run" : "sprint";
+        string dir = "";
+        if (speed >= 0.3f)
+        {
+            float a = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg;
+            string[] names = { "forward", "forward right", "right", "back right", "back", "back left", "left", "forward left" };
+            dir = " " + names[Mathf.RoundToInt(Mathf.Repeat(a, 360f) / 45f) % 8];
+        }
+        bool free = !(InCombat || wantAim || Crouched || Prone);
+        string mode = Prone || Crouched ? "" : free ? "  |  FREE (rifle down, body turns to run)" : "  |  FIGHT (faces aim, 8-way)";
+        string extra = (wantAim ? "  |  AIM" : "") + (Mathf.Abs(lean) > 0.05f ? (lean > 0 ? "  |  PEEK R" : "  |  PEEK L") : "")
+                     + (Reloading ? "  |  RELOAD" : "") + (throwLeft > 0f ? "  |  GRENADE" : "") + (wantFire ? "  |  FIRE" : "");
+        return $"{posture}  |  {gait}{dir}  {speed:0.0} m/s{mode}{extra}";
+    }
+
     public void SetCrouch(bool on)
     {
         if (Dead) return;
@@ -307,9 +329,14 @@ public class Soldier : MonoBehaviour
         StartCoroutine(Fx.I.ThrowLater(this, 0.55f, dir));
     }
 
+    float protectedUntil;
+
     public void TakeHit(float dmg, Soldier from, bool headshot)
     {
         if (Dead) return;
+        var g = Game.I;
+        if (g != null && (g.Waiting || (g.IsPractice && isPlayer))) return;
+        if (Time.time < protectedUntil) return;     // a few safe seconds after coming back
         health -= dmg;
         lastHitTime = Time.time;
         lastHitFrom = from != null ? from.transform.position : transform.position;
@@ -339,6 +366,7 @@ public class Soldier : MonoBehaviour
     void Respawn()
     {
         Dead = false;
+        protectedUntil = Time.time + 3f;
         health = 100f;
         ammo = MagSize;
         reloadLeft = throwLeft = 0f;

@@ -49,6 +49,12 @@ public class Bot : MonoBehaviour
 
     void Update()
     {
+        if (Game.I.Waiting)
+        {
+            me.moveInput = Vector2.zero;
+            me.wantFire = me.wantAim = false;
+            return;
+        }
         if (me.Dead)
         {
             target = null;

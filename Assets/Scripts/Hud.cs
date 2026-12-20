@@ -22,7 +22,10 @@ public class Hud : MonoBehaviour
     const float StickRadius = 110f;
 
     Vector2 lookDelta;
-    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality, peekL, peekR;
+    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality, peekL, peekR, exit, slow, view;
+    Text reportText, slowLabel, viewLabel;
+    int slowLevel, viewLevel;
+    float shownAt;
     int peek;                      // -1 peeking left, 1 right, 0 standing straight
     Text ammoText, scoreText, feedText, fpsText, qualityText, healthText, centerText;
     Image healthFill, hitFlash, crossTop, crossBottom, crossLeft, crossRight, dot;
@@ -35,6 +38,8 @@ public class Hud : MonoBehaviour
     public bool Firing => fireR.Held || fireL.Held;
     public bool Aiming => aimToggle;
     public int Peek => peek;
+    /// Practice ground camera: 0 behind you, 1 from your right side, 2 from the front.
+    public int View => viewLevel;
 
     public static Hud Create(Soldier me)
     {
@@ -126,6 +131,14 @@ public class Hud : MonoBehaviour
         grenade = Button(safe, "NADE", new Vector2(1, 0), new Vector2(-100, 650), 100, new Color(1, 1, 1, 0.3f));
         peekL = Button(safe, "PEEK L", new Vector2(1, 0), new Vector2(-640, 430), 90, new Color(1, 1, 1, 0.3f));
         peekR = Button(safe, "PEEK R", new Vector2(1, 0), new Vector2(-520, 560), 90, new Color(1, 1, 1, 0.3f));
+        exit = Button(safe, "MENU", new Vector2(0, 1), new Vector2(190, -175), 90, new Color(1, 1, 1, 0.25f));
+        if (Game.I.IsPractice)
+        {
+            slow = Button(safe, "SPEED", new Vector2(0, 1), new Vector2(300, -175), 90, new Color(1, 1, 1, 0.25f));
+            view = Button(safe, "VIEW", new Vector2(0, 1), new Vector2(410, -175), 90, new Color(1, 1, 1, 0.25f));
+            slowLabel = slow.GetComponentInChildren<Text>();
+            viewLabel = view.GetComponentInChildren<Text>();
+        }
         quality = Button(safe, "GFX", new Vector2(0, 1), new Vector2(70, -150), 90, new Color(1, 1, 1, 0.25f));
 
         ammoText = NewText("Ammo", safe, 44, TextAnchor.MiddleCenter, new Vector2(1, 0), new Vector2(-230, 400));
@@ -146,6 +159,9 @@ public class Hud : MonoBehaviour
         fpsText.rectTransform.sizeDelta = new Vector2(300, 60);
         qualityText = NewText("Quality", safe, 22, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(170, -100));
         qualityText.rectTransform.sizeDelta = new Vector2(400, 60);
+        reportText = NewText("Report", safe, 30, TextAnchor.MiddleCenter, new Vector2(0.5f, 1), new Vector2(0, -105));
+        reportText.rectTransform.sizeDelta = new Vector2(1400, 50);
+        shownAt = Time.time;
         centerText = NewText("Center", safe, 54, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0, 160));
         centerText.rectTransform.sizeDelta = new Vector2(900, 100);
 
@@ -314,16 +330,38 @@ public class Hud : MonoBehaviour
         peekL.image.color = peek == -1 ? new Color(1f, 0.85f, 0.3f, 0.6f) : peekL.baseColor;
         peekR.image.color = peek == 1 ? new Color(1f, 0.85f, 0.3f, 0.6f) : peekR.baseColor;
         if (quality.TakePress()) { qualityLevel = (qualityLevel + 1) % 3; ApplyQuality(); }
+        if (exit.TakePress()) { Game.BackToMenu(); return; }
+        if (slow != null)
+        {
+            if (slow.TakePress()) { slowLevel = (slowLevel + 1) % 3; Time.timeScale = slowLevel == 0 ? 1f : slowLevel == 1 ? 0.5f : 0.25f; }
+            slowLabel.text = slowLevel == 0 ? "SPEED\n1x" : slowLevel == 1 ? "SPEED\n1/2" : "SPEED\n1/4";
+            if (view.TakePress()) viewLevel = (viewLevel + 1) % 3;
+            viewLabel.text = viewLevel == 0 ? "VIEW\nBACK" : viewLevel == 1 ? "VIEW\nSIDE" : "VIEW\nFRONT";
+        }
 
         ammoText.text = me.Reloading ? "RELOAD" : $"{me.ammo} / {Soldier.MagSize}";
         healthFill.fillAmount = me.health / 100f;
         healthFill.color = me.health > 30 ? new Color(0.92f, 0.92f, 0.9f, 0.9f) : new Color(0.95f, 0.3f, 0.25f, 0.95f);
         healthText.text = me.Dead ? "" : Mathf.CeilToInt(me.health).ToString();
         var g = Game.I;
-        scoreText.text = $"<color=#7fb2ff>{g.score[0]}</color>   {g.killsToWin}   <color=#ffb070>{g.score[1]}</color>";
         scoreText.supportRichText = true;
         feedText.text = string.Join("\n", g.feed);
-        centerText.text = me.Dead ? "YOU WERE KILLED" : "";
+        if (g.IsPractice)
+        {
+            scoreText.text = "PRACTICE GROUND";
+            reportText.text = me.MoveReport();
+            centerText.fontSize = 34;
+            centerText.text = Time.time - shownAt < 7f ? "No enemies here. The three targets at the far end never shoot back.\nSPEED slows the game down, VIEW moves the camera round your soldier." : "";
+        }
+        else
+        {
+            scoreText.text = $"<color=#7fb2ff>{g.score[0]}</color>   {g.killsToWin}   <color=#ffb070>{g.score[1]}</color>";
+            reportText.text = "";
+            centerText.fontSize = 54;
+            if (g.Waiting) centerText.text = $"GET READY\nMatch starts in {Mathf.CeilToInt(g.SecondsToStart)}";
+            else if (g.SecondsToStart <= 0f && Time.time - shownAt < Game.GetReadySeconds + 1.5f) centerText.text = "GO!";
+            else centerText.text = me.Dead ? "YOU WERE KILLED" : "";
+        }
         float hurt = Mathf.Clamp01(1f - (Time.time - me.lastHitTime) / 0.6f) * 0.35f;
         hitFlash.color = new Color(0.6f, 0f, 0f, hurt);
 

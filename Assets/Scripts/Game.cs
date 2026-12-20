@@ -1,11 +1,26 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
+using UnityEngine.SceneManagement;
 
-/// Runs the trial match: you and 3 bots against 4 bots in the warehouse, team deathmatch to 40 kills.
+/// Runs the trial: a start screen, then either the practice ground (you alone with three practice
+/// targets that never shoot back) or a match (you and 3 bots against 4 bots, team deathmatch to 40 kills)
+/// with a countdown to get ready before anyone can shoot.
 public class Game : MonoBehaviour
 {
+    public enum Mode { Menu, Practice, Match }
     public static Game I;
+    public static Mode mode = Mode.Menu;
+    public static bool easyBots = true;
+    public bool IsPractice => mode == Mode.Practice;
+
+    public const float GetReadySeconds = 10f;
+    float matchStartsAt;
+    /// Before the match starts: bots wait, nobody can be hurt.
+    public bool Waiting => mode == Mode.Match && Time.time < matchStartsAt;
+    public float SecondsToStart => Mathf.Max(0f, matchStartsAt - Time.time);
+    Camera menuCam;
+    float menuAngle;
 
     public Soldier soldierPrefab;
     public ReflectionProbe roomProbe;
@@ -35,6 +50,55 @@ public class Game : MonoBehaviour
     void Start()
     {
         BuildNavMesh();
+        if (roomProbe != null) roomProbe.RenderProbe();
+        Time.timeScale = 1f;
+        if (mode == Mode.Menu) { menuCam = Camera.main; Menu.Create(); }
+        else Begin(mode);
+    }
+
+    /// Called by the start screen (and on Start when coming back from it).
+    public void Begin(Mode m)
+    {
+        mode = m;
+        menuCam = null;
+        if (m == Mode.Practice) StartPractice();
+        else StartMatch();
+    }
+
+    /// Back to the start screen (reloads the warehouse so everything starts fresh).
+    public static void BackToMenu()
+    {
+        mode = Mode.Menu;
+        Time.timeScale = 1f;
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+    }
+
+    void StartPractice()
+    {
+        // you in the middle of the hall, facing three targets at the far end (they stand still and never shoot)
+        var me = Spawn(new Vector3(-2f, 0.05f, -8f), 0f, 0, "YOU");
+        me.isPlayer = true;
+        player = me;
+        me.gameObject.AddComponent<PlayerDriver>();
+        float[] xs = { -6f, -2f, 3f };
+        for (int i = 0; i < xs.Length; i++)
+            Spawn(new Vector3(xs[i], 0.05f, 10f), 180f, 1, "TARGET " + (i + 1));
+    }
+
+    Soldier Spawn(Vector3 pos, float yaw, int team, string callsign)
+    {
+        var s = Instantiate(soldierPrefab, pos, Quaternion.Euler(0, yaw, 0));
+        s.team = team;
+        s.SetSpawn(pos, yaw);
+        s.SetTeamLook(team == 0 ? blueTint : orangeTint);
+        s.callsign = s.name = callsign;
+        soldiers.Add(s);
+        return s;
+    }
+
+    void StartMatch()
+    {
+        matchStartsAt = Time.time + GetReadySeconds;
         int n = 0;
         for (int team = 0; team < 2; team++)
         {
@@ -60,12 +124,11 @@ public class Game : MonoBehaviour
                 else
                 {
                     var b = s.gameObject.AddComponent<Bot>();
-                    b.skill = 0.35f + 0.15f * (i % 4);       // mixed skill
+                    b.skill = easyBots ? 0.1f + 0.08f * (i % 4) : 0.35f + 0.15f * (i % 4);       // mixed skill
                 }
                 soldiers.Add(s);
             }
         }
-        if (roomProbe != null) roomProbe.RenderProbe();
     }
 
     void BuildNavMesh()
@@ -95,6 +158,14 @@ public class Game : MonoBehaviour
 
     void Update()
     {
+        if (menuCam != null)
+        {
+            // the start screen: the camera circles slowly round the hall
+            menuAngle += Time.deltaTime * 6f;
+            Vector3 eye = Quaternion.Euler(0, menuAngle, 0) * new Vector3(0, 0, -15f) + Vector3.up * 5f;
+            menuCam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(new Vector3(0, 1f, 0) - eye));
+            return;
+        }
         if (feed.Count > 0 && Time.time > feedClear)
         {
             feed.RemoveAt(0);
