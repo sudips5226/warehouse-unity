@@ -278,6 +278,26 @@ public static class SoldierBuilder
     static readonly string[] Gaits = { "walk", "run", "sprint", "walk crouching" };
 
     static Dictionary<string, float> steps = new Dictionary<string, float>();
+    /// How fast each moving clip's feet travel over the ground (m/s), measured on our soldier.
+    static Dictionary<string, float> ground = new Dictionary<string, float>();
+
+    /// Ground speed of a foot from samples over one loop: while the foot is down (lowest quarter of its
+    /// height range) it moves backwards relative to the body at the speed the body travels.
+    static float GroundSpeed(Vector3[] p, Vector3 dir, float dt)
+    {
+        int n = p.Length;
+        float minY = p.Min(x => x.y), maxY = p.Max(x => x.y);
+        var v = new List<float>();
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 a = p[i], b = p[(i + 1) % n];
+            if (a.y < minY + 0.25f * (maxY - minY) && b.y < minY + 0.25f * (maxY - minY))
+                v.Add(-Vector3.Dot(b - a, dir) / dt);
+        }
+        if (v.Count == 0) return 0f;
+        v.Sort();
+        return v[v.Count / 2];
+    }
 
     /// Plays a clip on the soldier at a given time (Editor, no play mode needed).
     public static void Pose(Animator anim, AnimationClip clip, float t)
@@ -315,12 +335,16 @@ public static class SoldierBuilder
                 const int n = 48;
                 var values = new float[n];
                 var travel = new Vector3(dir.x, 0, dir.y);
+                var lp = new Vector3[n]; var rp = new Vector3[n];
                 for (int i = 0; i < n; i++)
                 {
                     Pose(anim, clip, clip.length * i / n);
                     Vector3 l = anim.transform.InverseTransformPoint(lf.position), r = anim.transform.InverseTransformPoint(rf.position);
+                    lp[i] = l; rp[i] = r;
                     values[i] = Vector3.Dot(l - r, travel);
                 }
+                float g = 0.5f * (GroundSpeed(lp, travel, clip.length / n) + GroundSpeed(rp, travel, clip.length / n));
+                if (g > 0.1f) ground[file] = g;
                 float mean = values.Average(), re = 0, im = 0;
                 for (int i = 0; i < n; i++)
                 {
@@ -331,7 +355,7 @@ public static class SoldierBuilder
                 float swing = 2f * Mathf.Sqrt(re * re + im * im) / n;   // how far the feet swing (m)
                 float phase = Mathf.Repeat(Mathf.Atan2(im, re) / (Mathf.PI * 2), 1f);
                 if (swing > 0.05f) result[file] = phase;
-                sb.Append($" {file}={phase:0.00}({swing:0.00}m)");
+                sb.Append($" {file}={phase:0.00}({swing:0.00}m, ground {g:0.00} m/s)");
             }
         Debug.Log(sb.ToString());
         anim.cullingMode = mode;
@@ -380,11 +404,15 @@ public static class SoldierBuilder
     }
 
     /// Starts the newest child of the tree where its left foot leads (see StepPhases).
-    static void Phase(BlendTree t, string file)
+    static void Phase(BlendTree t, string file, float nominal = -1f)
     {
-        if (!steps.TryGetValue(file, out var phase)) return;
         var kids = t.children;
-        kids[kids.Length - 1].cycleOffset = phase;
+        int k = kids.Length - 1;
+        if (steps.TryGetValue(file, out var phase)) kids[k].cycleOffset = phase;
+        // play the clip at the rate that makes its feet travel at the speed the game moves the soldier
+        if (nominal < 0f) nominal = kids[k].position.magnitude;
+        if (nominal > 0.1f && ground.TryGetValue(file, out var g) && g > 0.1f)
+            kids[k].timeScale = Mathf.Clamp(nominal / g, 0.5f, 2.5f);
         t.children = kids;
     }
 
@@ -413,8 +441,8 @@ public static class SoldierBuilder
         AssetDatabase.AddObjectToAsset(t, ac);
         var idle = Clip("idle aiming"); var walk = Clip("walk forward"); var sprint = Clip("sprint forward");
         if (idle != null) t.AddChild(idle, 0f);
-        if (walk != null) { t.AddChild(walk, Soldier.WalkSpeed); Phase(t, "walk forward"); }
-        if (sprint != null) { t.AddChild(sprint, Soldier.RunSpeed); Phase(t, "sprint forward"); }
+        if (walk != null) { t.AddChild(walk, Soldier.WalkSpeed); Phase(t, "walk forward", Soldier.WalkSpeed); }
+        if (sprint != null) { t.AddChild(sprint, Soldier.RunSpeed); Phase(t, "sprint forward", Soldier.SprintSpeed); }
         return t;
     }
 

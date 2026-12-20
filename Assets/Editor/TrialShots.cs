@@ -212,7 +212,7 @@ public static class TrialShots
     /// below = the feet skate (the body goes faster than the steps), above = the steps run faster than the body.
     static void FootSlide(Soldier prefab)
     {
-        float rd = Soldier.RunSpeed * 0.7071f, wd = Soldier.WalkSpeed * 0.7071f, cd = Soldier.CrouchSpeed * 0.7071f;
+        float wd = Soldier.WalkSpeed * 0.7071f, cd = Soldier.CrouchSpeed * 0.7071f;
         var tests = new (string name, Vector3 move, bool crouch, float low)[]
         {
             ("walk (fight)", new Vector3(0, 0, Soldier.WalkSpeed), false, 0f),
@@ -242,19 +242,19 @@ public static class TrialShots
                 s.anim.Update(dt);
                 for (int f = 0; f < 2; f++) pos[f, i] = s.transform.InverseTransformPoint(feet[f].position);
             }
-            float sum = 0; int count = 0;
+            // feet down = lowest quarter of each foot's height range; take the middle value of their backward speed
+            var v = new System.Collections.Generic.List<float>();
             for (int f = 0; f < 2; f++)
             {
-                float minY = float.MaxValue;
-                for (int i = 0; i < n; i++) minY = Mathf.Min(minY, pos[f, i].y);
+                float minY = float.MaxValue, maxY = float.MinValue;
+                for (int i = 0; i < n; i++) { minY = Mathf.Min(minY, pos[f, i].y); maxY = Mathf.Max(maxY, pos[f, i].y); }
+                float cut = minY + 0.25f * (maxY - minY);
                 for (int i = 1; i < n; i++)
-                    if (pos[f, i].y < minY + 0.03f && pos[f, i - 1].y < minY + 0.03f)
-                    {
-                        sum += -Vector3.Dot(pos[f, i] - pos[f, i - 1], dir) / dt;
-                        count++;
-                    }
+                    if (pos[f, i].y < cut && pos[f, i - 1].y < cut)
+                        v.Add(-Vector3.Dot(pos[f, i] - pos[f, i - 1], dir) / dt);
             }
-            float ground = count > 0 ? sum / count : 0f;
+            v.Sort();
+            float ground = v.Count > 0 ? v[v.Count / 2] : 0f;
             sb.Append($" {t.name} {ground / t.move.magnitude * 100f:0}% ({ground:0.00} of {t.move.magnitude:0.00} m/s);");
             Object.DestroyImmediate(s.gameObject);
         }

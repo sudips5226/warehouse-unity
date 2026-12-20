@@ -56,6 +56,7 @@ public class Soldier : MonoBehaviour
     float spawnYaw;
     float ikWeight = 1f;          // both hands on the rifle
     float lowered;                // 0 = rifle up, 1 = rifle carried low (running out of a fight)
+    float freeLook;               // 0 = head and chest follow the aim, 1 = they look the way the body faces (running free)
     Vector3 shoulderLocal = new Vector3(0.18f, 1.42f, 0.05f);   // right shoulder, in this soldier's space
     Matrix4x4 gunInHand = Matrix4x4.identity;
     bool haveGunInHand;
@@ -191,6 +192,9 @@ public class Soldier : MonoBehaviour
         ikWeight = Mathf.MoveTowards(ikWeight, wantIk, dt * (wantIk > ikWeight ? 3f : 6f));
         float wantLow = (!InCombat && !wantAim && velocity.magnitude > 2.5f && !Prone) ? 1f : 0f;
         lowered = Mathf.MoveTowards(lowered, wantLow, dt * 3f);
+        // out of a fight the body turns to face the way it moves; the head goes with it instead of staying on the camera
+        bool lookFree = !(InCombat || wantAim || Crouched || Prone) && velocity.magnitude > 0.3f;
+        freeLook = Mathf.MoveTowards(freeLook, lookFree ? 1f : 0f, dt * 4f);
 
         // peeking: not while lying down, running free or dead
         float wantLean = (Prone || (!InCombat && !wantAim && velocity.magnitude > 2.5f)) ? 0f : Mathf.Clamp(leanTarget, -1, 1);
@@ -406,9 +410,13 @@ public class Soldier : MonoBehaviour
         }
 
         // the body leans to look where the rifle points (spine, chest and head)
-        Vector3 dirL = AimDirLocal();
+        Vector3 aimL = AimDirLocal();
+        // running free: look ahead the way the body faces (keeping a little of the aim's up/down)
+        Vector3 aheadL = Quaternion.Euler(-Mathf.Clamp(aimPitch, -60f, 60f) * 0.3f, 0, 0) * Vector3.forward;
+        Vector3 lookL = Vector3.Slerp(aimL, aheadL, freeLook).normalized;
+        Vector3 dirL = lookL;           // the rifle points the same way
         Vector3 eyeW = root.TransformPoint(shoulderLocal + new Vector3(-0.18f, 0.2f, 0));
-        anim.SetLookAtPosition(eyeW + root.TransformDirection(dirL) * 20f);
+        anim.SetLookAtPosition(eyeW + root.TransformDirection(lookL) * 20f);
         anim.SetLookAtWeight(1f - lowered * 0.7f, 0.55f, 0.9f, 0f, 0.6f);
 
         // rifle: stock in the right shoulder, pointing along the aim; carried low when running out of a fight
@@ -525,6 +533,7 @@ public class Soldier : MonoBehaviour
         Crouched = crouch;
         Prone = prone;
         lowered = lowRifle;
+        freeLook = lowRifle > 0.5f && !crouch && !prone ? 1f : 0f;
         aimPitch = pitch;
         aimYaw = bodyYaw = transform.eulerAngles.y;
         ikWeight = trigger == null ? 1f : 0f;
