@@ -673,6 +673,14 @@ namespace Bunker
                 Dest(at);
                 face = BunkerWorld.Centre(ec);
             }
+            else if (p.patience > 0.8f && (match.layout.StairTopAt(cell, out var guardStair)))
+            {
+                // sentinels like the top of a stair: anyone coming up has to come through there
+                var head = BunkerWorld.StairHead(guardStair);
+                Dest(head + new Vector3(guardStair.dir * 0.8f, 0, (p.handed) * 2.5f));
+                face = BunkerWorld.StairFoot(guardStair) + Vector3.up * 1.2f;
+                Say("Anyone coming up these stairs is mine.");
+            }
             else
             {
                 Vector3 best = transform.position;
@@ -951,12 +959,32 @@ namespace Bunker
             var c = contacts[target];
             float d = Vector3.Distance(c.pos, transform.position);
             if ((goal == Goal.Escape || goal == Goal.FleeWater) && d > 10f && !c.visible) return false;
+            // ghosts let an enemy walk past if it hasn't noticed them
+            if (p.aggression < 0.35f && p.discipline > 0.7f && d > 9f && Time.time - me.lastHitTime > 4f && !target.HasKey)
+            {
+                if (thought != "They haven't seen me. Let them pass.") Say("They haven't seen me. Let them pass.");
+                return false;
+            }
             return Time.time - c.seenAt < 1.2f + p.aggression * 1.5f;
         }
+
+        float panicUntil;
 
         void Fight(float dt)
         {
             var c = contacts[target];
+            // rookies and shaky nerves: a hit can make them freeze for a moment
+            if (Time.time - me.lastHitTime < 0.1f && p.nerve < 0.4f && Random.value < (0.4f - p.nerve) * 1.5f)
+            {
+                panicUntil = Time.time + Random.Range(0.5f, 1.3f);
+                Say("I'm hit! I'm hit!");
+            }
+            if (Time.time < panicUntil)
+            {
+                me.wantFire = Random.value < 0.15f;      // a wild shot or two
+                me.moveInput = Vector2.zero;
+                return;
+            }
             bool visible = c.visible;
             Vector3 aimAt = (visible ? target.transform.position : c.pos) + Vector3.up * Mathf.Max(0.5f, target.EyeHeight - 0.35f);
             // aim error: shrinks the longer it aims, grows when it's hit (flinch), when it's moving, and for careless bots

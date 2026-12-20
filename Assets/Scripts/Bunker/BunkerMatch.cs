@@ -95,6 +95,11 @@ namespace Bunker
             hum.Play();
             drip = gameObject.AddComponent<AudioSource>();
             drip.spatialBlend = 0f;
+            // concrete everywhere: every shot and step echoes
+            var reverb = gameObject.AddComponent<AudioReverbZone>();
+            reverb.reverbPreset = AudioReverbPreset.StoneCorridor;
+            reverb.minDistance = 500f;
+            reverb.maxDistance = 600f;
         }
 
         public void StartMatch()
