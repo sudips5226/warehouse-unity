@@ -165,7 +165,7 @@ public static class BunkerScene
     {
         RenderSettings.skybox = null;
         RenderSettings.ambientMode = AmbientMode.Flat;
-        RenderSettings.ambientLight = new Color(0.055f, 0.06f, 0.065f);
+        RenderSettings.ambientLight = new Color(0.07f, 0.075f, 0.08f);
         RenderSettings.ambientIntensity = 1f;
         RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
         RenderSettings.reflectionIntensity = 0.2f;
@@ -305,12 +305,20 @@ public static class BunkerScene
         Room(cam, w, layout.exitCell.l);
         var door = w.door;
         Shot(cam, door.inside - door.outward * 5f + Vector3.up * 1.8f + Vector3.Cross(Vector3.up, door.outward) * 1.5f, door.inside + door.outward * 1.6f + Vector3.up * 1.6f, "bunker_blast_door");
+        // a torch on the camera for the trap pictures (as if you were looking with your own torch)
+        var camTorch = new GameObject("camera torch").AddComponent<Light>();
+        camTorch.transform.SetParent(cam.transform, false);
+        camTorch.type = LightType.Spot;
+        camTorch.range = 32f; camTorch.spotAngle = 58f; camTorch.innerSpotAngle = 30f; camTorch.intensity = 85f;
+        camTorch.color = new Color(1f, 0.95f, 0.85f);
         foreach (var t in w.traps)
         {
             Room(cam, w, t.cell.l);
             Vector3 c = t.centre;
             Shot(cam, c + new Vector3(2.8f, 1.7f, -2.8f), c + (t.kind == TrapKind.Ceiling ? Vector3.up * 3.6f : Vector3.zero), "bunker_trap_" + t.kind.ToString().ToLower() + "_" + t.cell.l);
         }
+
+        Object.DestroyImmediate(camTorch.gameObject);
 
         // the dark: one soldier's torch is the only light
         var dark = layout.starts[1];
