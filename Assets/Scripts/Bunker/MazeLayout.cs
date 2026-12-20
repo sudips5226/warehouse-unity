@@ -80,7 +80,7 @@ namespace Bunker
         public MazeLayout(int seed)
         {
             this.seed = seed;
-            rng = new Random(seed);
+            rng = new Random(Mix(seed));
             for (int l = 0; l < Levels; l++) CarveLevel(l);
             for (int l = 0; l < Levels; l++)
                 for (int x = 0; x < Size; x++)
@@ -296,6 +296,17 @@ namespace Bunker
                 starts[i] = corners[k];
                 corners.RemoveAt(k);
             }
+        }
+
+        /// Scrambles a seed. Random() with seeds close together (two matches started a minute apart)
+        /// gives similar first numbers, so similar bunkers; mixing the seed first spreads them out.
+        public static int Mix(int seed)
+        {
+            uint h = (uint)seed;
+            h ^= h >> 16; h *= 0x7feb352d;
+            h ^= h >> 15; h *= 0x846ca68b;
+            h ^= h >> 16;
+            return (int)(h & 0x7fffffff);
         }
 
         bool IsStart(CellId c)

@@ -62,7 +62,7 @@ namespace Bunker
         public static BunkerWorld Build(MazeLayout m, BunkerKit k, Transform parent)
         {
             kit = k;
-            rng = new System.Random(m.seed * 31 + 7);
+            rng = new System.Random(MazeLayout.Mix(m.seed * 31 + 7));
             var w = new BunkerWorld { layout = m };
             w.root = new GameObject("Bunker " + m.seed).transform;
             w.root.SetParent(parent, false);

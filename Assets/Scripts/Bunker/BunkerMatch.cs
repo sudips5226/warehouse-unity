@@ -107,7 +107,7 @@ namespace Bunker
         {
             if (world == null) Boot();
             BuildNavMesh();
-            var rng = new System.Random(layout.seed ^ 0x5bd1e995);
+            var rng = new System.Random(MazeLayout.Mix(layout.seed ^ 0x5bd1e995));
             var deal = Personality.Deal(MazeLayout.Squads * 3, rng);
             int dealt = 0, named = 0;
             for (int s = 0; s < MazeLayout.Squads; s++)
