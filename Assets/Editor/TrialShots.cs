@@ -74,6 +74,7 @@ public static class TrialShots
         Object.DestroyImmediate(group);
 
         KneeCheck(prefab);
+        FootSlide(prefab);
         SprintStrip(cam, prefab, new Vector3(0, 0, Soldier.SprintSpeed), false, 1f, "sprint_side_strip");
         SprintStrip(cam, prefab, new Vector3(0, 0, Soldier.CrouchSpeed), true, 0f, "crouch_side_strip");
 
@@ -204,6 +205,60 @@ public static class TrialShots
             Object.DestroyImmediate(src);
             Object.DestroyImmediate(s.gameObject);
         }
+    }
+
+    /// Foot sliding: while a foot is on the ground it should move backwards (relative to the soldier) at exactly
+    /// the soldier's speed. Logs that ground speed as a share of the soldier's speed for each move: 100% = planted,
+    /// below = the feet skate (the body goes faster than the steps), above = the steps run faster than the body.
+    static void FootSlide(Soldier prefab)
+    {
+        float rd = Soldier.RunSpeed * 0.7071f, wd = Soldier.WalkSpeed * 0.7071f, cd = Soldier.CrouchSpeed * 0.7071f;
+        var tests = new (string name, Vector3 move, bool crouch, float low)[]
+        {
+            ("walk (fight)", new Vector3(0, 0, Soldier.WalkSpeed), false, 0f),
+            ("walk (free)", new Vector3(0, 0, Soldier.WalkSpeed), false, 1f),
+            ("run (fight)", new Vector3(0, 0, Soldier.RunSpeed), false, 0f),
+            ("run (free)", new Vector3(0, 0, Soldier.RunSpeed), false, 1f),
+            ("sprint", new Vector3(0, 0, Soldier.SprintSpeed), false, 1f),
+            ("walk back", new Vector3(0, 0, -Soldier.WalkSpeed), false, 0f),
+            ("strafe right", new Vector3(Soldier.RunSpeed, 0, 0), false, 0f),
+            ("walk diagonal", new Vector3(-wd, 0, wd), false, 0f),
+            ("crouch walk", new Vector3(0, 0, Soldier.CrouchSpeed), true, 0f),
+            ("crouch left", new Vector3(-Soldier.CrouchSpeed, 0, 0), true, 0f),
+            ("crouch diagonal", new Vector3(cd, 0, cd), true, 0f),
+        };
+        var sb = new System.Text.StringBuilder("[Trial] feet on the ground move at (share of the soldier's speed):");
+        foreach (var t in tests)
+        {
+            var s = (Soldier)PrefabUtility.InstantiatePrefab(prefab);
+            s.transform.position = new Vector3(40, 0, 40);
+            s.EditorPose(t.move, t.crouch, false, t.low, 0f, null, 1f);
+            var feet = new[] { s.anim.GetBoneTransform(HumanBodyBones.LeftFoot), s.anim.GetBoneTransform(HumanBodyBones.RightFoot) };
+            Vector3 dir = t.move.normalized;
+            const int n = 120; const float dt = 1f / 60f;
+            var pos = new Vector3[2, n];
+            for (int i = 0; i < n; i++)
+            {
+                s.anim.Update(dt);
+                for (int f = 0; f < 2; f++) pos[f, i] = s.transform.InverseTransformPoint(feet[f].position);
+            }
+            float sum = 0; int count = 0;
+            for (int f = 0; f < 2; f++)
+            {
+                float minY = float.MaxValue;
+                for (int i = 0; i < n; i++) minY = Mathf.Min(minY, pos[f, i].y);
+                for (int i = 1; i < n; i++)
+                    if (pos[f, i].y < minY + 0.03f && pos[f, i - 1].y < minY + 0.03f)
+                    {
+                        sum += -Vector3.Dot(pos[f, i] - pos[f, i - 1], dir) / dt;
+                        count++;
+                    }
+            }
+            float ground = count > 0 ? sum / count : 0f;
+            sb.Append($" {t.name} {ground / t.move.magnitude * 100f:0}% ({ground:0.00} of {t.move.magnitude:0.00} m/s);");
+            Object.DestroyImmediate(s.gameObject);
+        }
+        Debug.Log(sb.ToString());
     }
 
     /// Six moments of one sprint stride, seen from the side.
