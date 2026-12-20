@@ -74,7 +74,8 @@ public static class TrialShots
         Object.DestroyImmediate(group);
 
         KneeCheck(prefab);
-        SprintStrip(cam, prefab);
+        SprintStrip(cam, prefab, new Vector3(0, 0, Soldier.SprintSpeed), false, 1f, "sprint_side_strip");
+        SprintStrip(cam, prefab, new Vector3(0, 0, Soldier.CrouchSpeed), true, 0f, "crouch_side_strip");
 
         // what you see in a match: your soldier from over the right shoulder, aiming down the hall
         var me = (Soldier)PrefabUtility.InstantiatePrefab(prefab);
@@ -206,7 +207,7 @@ public static class TrialShots
     }
 
     /// Six moments of one sprint stride, seen from the side.
-    static void SprintStrip(Camera cam, Soldier prefab)
+    static void SprintStrip(Camera cam, Soldier prefab, Vector3 move, bool crouch, float low, string name)
     {
         var group = new GameObject("strip");
         for (int i = 0; i < 6; i++)
@@ -214,10 +215,10 @@ public static class TrialShots
             var s = (Soldier)PrefabUtility.InstantiatePrefab(prefab);
             s.transform.SetParent(group.transform);
             s.transform.SetPositionAndRotation(new Vector3(-6f + i * 1.6f, 0, 6f), Quaternion.Euler(0, 90f, 0));
-            s.EditorPose(new Vector3(0, 0, Soldier.SprintSpeed), false, false, 1f, 0f, null, 1f + i * 0.5f / 6f);
+            s.EditorPose(move, crouch, false, low, 0f, null, 1f + i * (crouch ? 1f : 0.5f) / 6f);
             s.SetTeamLook(new Color(0.9f, 0.95f, 1f));
         }
-        View(cam, new Vector3(-2f, 1.1f, 1.2f), new Vector3(-2f, 0.9f, 6f), "sprint_side_strip", 60f);
+        View(cam, new Vector3(-2f, 1.1f, 1.2f), new Vector3(-2f, 0.9f, 6f), name, 60f);
         Object.DestroyImmediate(group);
     }
 

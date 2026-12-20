@@ -63,6 +63,8 @@ public class Soldier : MonoBehaviour
     Transform rHand, rUpperArm, head;
     float kick;
     float lean;                   // -1..1, smoothed from leanTarget
+    float crouchLean;             // degrees the back bends forward when crouched (PUBG style)
+    const float CrouchLeanMoving = 28f, CrouchLeanStill = 14f;
     Transform[] spineBones;       // bent sideways when peeking
     Transform chestTop;           // the last of them: the arms hang from it
 
@@ -193,6 +195,7 @@ public class Soldier : MonoBehaviour
         // peeking: not while lying down, running free or dead
         float wantLean = (Prone || (!InCombat && !wantAim && velocity.magnitude > 2.5f)) ? 0f : Mathf.Clamp(leanTarget, -1, 1);
         lean = Mathf.MoveTowards(lean, wantLean, dt * 4f);
+        crouchLean = Mathf.MoveTowards(crouchLean, CrouchLeanFor(velocity.magnitude), dt * 60f);
 
         // animation: the move in the soldier's own frame, in metres a second (the blend trees use the clip speeds)
         Vector3 local = Quaternion.Euler(0, -bodyYaw, 0) * velocity;
@@ -448,7 +451,23 @@ public class Soldier : MonoBehaviour
             shoulderLocal = Vector3.Lerp(shoulderLocal, transform.InverseTransformPoint(rUpperArm.position), 0.5f);
         if (gun == null || rHand == null) return;
         PlaceGun();
+        ApplyCrouchLean();
         ApplyLean();
+    }
+
+    float CrouchLeanFor(float speed) => (Crouched && !Prone && !Dead) ? (speed > 0.4f ? CrouchLeanMoving : CrouchLeanStill) : 0f;
+
+    /// Crouched: the lower back bends forward over the knees while the chest above it keeps its angle, so
+    /// the shoulders, arms and rifle move forward and down together and the rifle still points where you look.
+    void ApplyCrouchLean()
+    {
+        if (crouchLean < 0.5f || spineBones.Length < 2 || Dead) return;
+        Vector3 before = chestTop.position;
+        Vector3 axis = transform.right;
+        var bottom = spineBones[0];
+        bottom.rotation = Quaternion.AngleAxis(crouchLean, axis) * bottom.rotation;
+        chestTop.rotation = Quaternion.AngleAxis(-crouchLean, axis) * chestTop.rotation;
+        gun.position += chestTop.position - before;
     }
 
     /// Peeking: bend the spine sideways (the legs stay put), and take the rifle along with the chest so
@@ -514,6 +533,7 @@ public class Soldier : MonoBehaviour
         anim.SetBool(ProneP, prone);
         anim.SetBool(GroundedP, true);
         lean = leanTo;
+        crouchLean = CrouchLeanFor(local.magnitude);
         SetMoveParams(local, lowRifle > 0.5f && !crouch && !prone, 0f);
         float t = 0f;
         bool fired = false;
