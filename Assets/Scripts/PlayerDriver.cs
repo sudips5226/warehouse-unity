@@ -10,7 +10,7 @@ public class PlayerDriver : MonoBehaviour
     Camera cam;
     Hud hud;
     float yaw, pitch;
-    float camDist = CamDist;
+    float camDist = 1.6f;
     float fov;
     Vector3 pivotSmooth;
     float lastStep;
@@ -20,8 +20,8 @@ public class PlayerDriver : MonoBehaviour
     const float LookSens = 0.16f;          // degrees per screen point dragged
     // PUBG-style framing (from your BGMI screenshot): close behind, a little to the right and above the head,
     // so the soldier fills the lower middle of the screen and the crosshair sits just above the helmet
-    public const float NormalFov = 50f, AimFov = 38f;
-    public const float CamDist = 1.6f, CamSide = 0.3f, CamHeight = 0.3f, AimDist = 1.05f, AimSide = 0.4f;
+    // (the numbers are in MoveTuning, so they can be tuned with sliders: Trial > Move tuning sliders)
+    static MoveTuning T => MoveTuning.I;
 
     void Start()
     {
@@ -29,7 +29,7 @@ public class PlayerDriver : MonoBehaviour
         cam = Camera.main;
         hud = Hud.Create(me);
         yaw = transform.eulerAngles.y;
-        fov = NormalFov;
+        fov = T.fieldOfView;
         pivotSmooth = transform.position + Vector3.up * 1.6f;
     }
 
@@ -84,20 +84,20 @@ public class PlayerDriver : MonoBehaviour
         if (cam == null) return;
         // the camera sits behind your right shoulder; closer and tighter when aiming
         float eye = me.Dead ? 1.0f : me.EyeHeight;
-        Vector3 pivot = transform.position + Vector3.up * (eye + (me.wantAim ? 0.12f : CamHeight));
+        Vector3 pivot = transform.position + Vector3.up * (eye + (me.wantAim ? 0.12f : T.cameraAboveHead));
         // peeking: the view slides to that side with the head, cut short by a wall there
         if (Mathf.Abs(me.Lean) > 0.01f)
         {
             Vector3 sideDir = transform.right * Mathf.Sign(me.Lean);
-            float want = Mathf.Abs(me.Lean) * 0.42f;
+            float want = Mathf.Abs(me.Lean) * T.peekShift;
             if (Physics.SphereCast(pivot, 0.15f, sideDir, out var wall, want + 0.2f, ~0, QueryTriggerInteraction.Ignore)
                 && wall.collider.GetComponentInParent<Soldier>() != me)
                 want = Mathf.Min(want, Mathf.Max(0f, wall.distance - 0.2f));
             pivot += sideDir * want;
         }
         pivotSmooth = Vector3.Lerp(pivotSmooth, pivot, 1f - Mathf.Exp(-14f * Time.deltaTime));
-        float wantDist = me.wantAim ? AimDist : (me.Prone ? CamDist + 0.4f : CamDist);
-        float shoulder = me.wantAim ? AimSide : CamSide;
+        float wantDist = me.wantAim ? T.aimDistance : (me.Prone ? T.cameraDistance + 0.4f : T.cameraDistance);
+        float shoulder = me.wantAim ? T.aimRight : T.cameraRight;
         Quaternion rot = Quaternion.Euler(-pitch, yaw, 0);
         // practice ground: look at your soldier from the side or the front to check the moves
         int view = hud.View;
@@ -118,7 +118,7 @@ public class PlayerDriver : MonoBehaviour
             dist = Mathf.Max(0.3f, hit.distance - 0.05f);
         camDist = dist < camDist ? dist : Mathf.Lerp(camDist, dist, 1f - Mathf.Exp(-6f * Time.deltaTime));
         cam.transform.SetPositionAndRotation(pivotSmooth + side + back * camDist, rot);
-        fov = Mathf.Lerp(fov, me.wantAim ? AimFov : NormalFov, 1f - Mathf.Exp(-12f * Time.deltaTime));
+        fov = Mathf.Lerp(fov, me.wantAim ? T.aimFieldOfView : T.fieldOfView, 1f - Mathf.Exp(-12f * Time.deltaTime));
         cam.fieldOfView = fov;
 
         if (view != 0)

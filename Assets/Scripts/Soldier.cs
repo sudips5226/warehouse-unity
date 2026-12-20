@@ -65,12 +65,11 @@ public class Soldier : MonoBehaviour
     float kick;
     float lean;                   // -1..1, smoothed from leanTarget
     float crouchLean;             // degrees the back bends forward when crouched (PUBG style)
-    const float CrouchLeanMoving = 28f, CrouchLeanStill = 14f;
     Transform[] spineBones;       // bent sideways when peeking
     Transform chestTop;           // the last of them: the arms hang from it
 
     // peeking (from the Godot build): the upper body bends about 28 degrees at the waist, the head stays a little more upright
-    const float LeanAngle = 28f, LeanShift = 0.42f;
+    static MoveTuning T => MoveTuning.I;     // the numbers you can tune by eye (Trial > Move tuning sliders)
 
     static readonly int MoveX = Animator.StringToHash("MoveX"), MoveZ = Animator.StringToHash("MoveZ");
     static readonly int CrouchP = Animator.StringToHash("Crouch"), ProneP = Animator.StringToHash("Prone");
@@ -80,7 +79,7 @@ public class Soldier : MonoBehaviour
     static readonly int CombatP = Animator.StringToHash("Combat"), SpeedP = Animator.StringToHash("Speed"), PaceP = Animator.StringToHash("Pace");
 
     public bool InCombat => Time.time < combatUntil;
-    public Vector3 Eye => transform.position + Vector3.up * EyeHeight + transform.right * (lean * LeanShift);
+    public Vector3 Eye => transform.position + Vector3.up * EyeHeight + transform.right * (lean * T.peekShift);
     public float Lean => lean;
     public float EyeHeight => Prone ? 0.45f : Crouched ? 1.15f : 1.6f;
     public Vector3 Velocity => velocity;
@@ -190,11 +189,11 @@ public class Soldier : MonoBehaviour
         // hands: both on the rifle except while reloading or throwing
         float wantIk = (Reloading || throwLeft > 0f) ? 0f : 1f;
         ikWeight = Mathf.MoveTowards(ikWeight, wantIk, dt * (wantIk > ikWeight ? 3f : 6f));
-        float wantLow = (!InCombat && !wantAim && velocity.magnitude > 2.5f && !Prone) ? 1f : 0f;
+        float wantLow = (!InCombat && !wantAim && velocity.magnitude > T.carryFromSpeed && !Prone) ? 1f : 0f;
         lowered = Mathf.MoveTowards(lowered, wantLow, dt * 3f);
         // out of a fight the body turns to face the way it moves; the head goes with it instead of staying on the camera
         bool lookFree = !(InCombat || wantAim || Crouched || Prone) && velocity.magnitude > 0.3f;
-        freeLook = Mathf.MoveTowards(freeLook, lookFree ? 1f : 0f, dt * 4f);
+        freeLook = Mathf.MoveTowards(freeLook, lookFree ? 1f : 0f, dt * T.headTurnSpeed);
 
         // peeking: not while lying down, running free or dead
         float wantLean = (Prone || (!InCombat && !wantAim && velocity.magnitude > 2.5f)) ? 0f : Mathf.Clamp(leanTarget, -1, 1);
@@ -207,6 +206,7 @@ public class Soldier : MonoBehaviour
         anim.SetBool(CrouchP, Crouched);
         anim.SetBool(ProneP, Prone);
         anim.SetBool(GroundedP, cc.isGrounded || vy > -3f && vy < 0f);
+        anim.speed = StrideFor(velocity.magnitude);
     }
 
     /// Free running (out of a fight): the body turns to run the way it's going and plays the forward moves,
@@ -423,7 +423,8 @@ public class Soldier : MonoBehaviour
         Vector3 up = Vector3.up;
         Vector3 lowDir = Quaternion.Euler(38f, -32f, 0) * Vector3.forward;
         Vector3 dir = Vector3.Slerp(dirL, lowDir, lowered).normalized;
-        Vector3 grip = shoulderLocal + new Vector3(-0.05f, -0.06f, 0) + dir * 0.27f;
+        Vector3 g = T.gripFromShoulder;
+        Vector3 grip = shoulderLocal + new Vector3(g.x, g.y, 0) + dir * g.z;
         grip += Vector3.Lerp(Vector3.zero, new Vector3(-0.12f, -0.12f, 0.1f), lowered);
         grip -= dir * kick * 0.04f;                                // recoil pushes the rifle back
         Quaternion rot = Quaternion.LookRotation(dir, up) * Quaternion.Euler(-kick * 4f, 0, 0);
@@ -437,14 +438,14 @@ public class Soldier : MonoBehaviour
         anim.SetIKPosition(AvatarIKGoal.RightHand, rWrist);
         anim.SetIKPosition(AvatarIKGoal.LeftHand, lWrist);
         // running free the animation's own arms carry the rifle (they pump with the stride), so IK lets go
-        float handIk = ikWeight * (1f - lowered);
+        float handIk = ikWeight * (1f - lowered * T.runningArmsCarry);
         anim.SetIKPositionWeight(AvatarIKGoal.RightHand, handIk);
         anim.SetIKPositionWeight(AvatarIKGoal.LeftHand, handIk);
         // elbows down and out, the way soldiers hold a carbine
         anim.SetIKHintPosition(AvatarIKHint.RightElbow, root.TransformPoint(shoulderLocal + new Vector3(0.25f, -0.35f, 0.05f)));
         anim.SetIKHintPosition(AvatarIKHint.LeftElbow, root.TransformPoint(shoulderLocal + new Vector3(-0.2f, -0.4f, 0.25f)));
-        anim.SetIKHintPositionWeight(AvatarIKHint.RightElbow, handIk * 0.6f);
-        anim.SetIKHintPositionWeight(AvatarIKHint.LeftElbow, handIk * 0.6f);
+        anim.SetIKHintPositionWeight(AvatarIKHint.RightElbow, handIk * T.elbowPull);
+        anim.SetIKHintPositionWeight(AvatarIKHint.LeftElbow, handIk * T.elbowPull);
     }
 
     Vector3 foregripLocal = new Vector3(0, 0.05f, 0.36f);
@@ -465,7 +466,17 @@ public class Soldier : MonoBehaviour
         ApplyLean();
     }
 
-    float CrouchLeanFor(float speed) => (Crouched && !Prone && !Dead) ? (speed > 0.4f ? CrouchLeanMoving : CrouchLeanStill) : 0f;
+    float CrouchLeanFor(float speed) => (Crouched && !Prone && !Dead) ? (speed > 0.4f ? T.crouchLeanMoving : T.crouchLeanStill) : 0f;
+
+    /// Playback speed of the moves for the way the soldier is moving (the stride sliders; 1 = feet match the ground).
+    float StrideFor(float speed)
+    {
+        if (Dead || speed < 0.3f) return 1f;
+        if (Prone) return T.proneStride;
+        if (Crouched) return T.crouchStride;
+        if (speed < (WalkSpeed + RunSpeed) * 0.5f) return T.walkStride;
+        return speed < (RunSpeed + SprintSpeed) * 0.5f ? T.runStride : T.sprintStride;
+    }
 
     /// Crouched: the lower back bends forward over the knees while the chest above it keeps its angle, so
     /// the shoulders, arms and rifle move forward and down together and the rifle still points where you look.
@@ -487,9 +498,9 @@ public class Soldier : MonoBehaviour
         if (Mathf.Abs(lean) < 0.001f || chestTop == null || Dead) return;
         Matrix4x4 before = chestTop.localToWorldMatrix;
         Vector3 axis = transform.forward;
-        float each = -lean * LeanAngle / spineBones.Length;     // negative = towards the soldier's right
+        float each = -lean * T.peekAngle / spineBones.Length;     // negative = towards the soldier's right
         foreach (var b in spineBones) b.rotation = Quaternion.AngleAxis(each, axis) * b.rotation;
-        if (head != null) head.rotation = Quaternion.AngleAxis(lean * LeanAngle * 0.3f, axis) * head.rotation;
+        if (head != null) head.rotation = Quaternion.AngleAxis(lean * T.peekAngle * 0.3f, axis) * head.rotation;
         Matrix4x4 moved = chestTop.localToWorldMatrix * before.inverse;
         gun.SetPositionAndRotation(moved.MultiplyPoint3x4(gun.position), moved.rotation * gun.rotation);
     }
@@ -520,7 +531,7 @@ public class Soldier : MonoBehaviour
             q = Quaternion.Slerp(inHand.rotation, ikWorld.rotation, ikWeight);
         }
         // running free: the rifle sits in the animated hands, pistol grip in the right palm, handguard in the left
-        float carry = lowered * ikWeight;
+        float carry = lowered * ikWeight * T.runningArmsCarry;
         if (carry > 0.001f && HandsPose(out var hp, out var hq))
         {
             p = Vector3.Lerp(p, hp, carry);

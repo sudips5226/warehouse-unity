@@ -1,0 +1,35 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 331db9b11a354671b708aaa76b7f6bac, type: 3}
+  m_Name: MoveTuning
+  m_EditorClassIdentifier: 
+  crouchLeanMoving: 28
+  crouchLeanStill: 14
+  peekAngle: 28
+  peekShift: 0.42
+  walkStride: 1
+  runStride: 1
+  sprintStride: 1
+  crouchStride: 1
+  proneStride: 1
+  runningArmsCarry: 1
+  carryFromSpeed: 2.5
+  gripFromShoulder: {x: -0.05, y: -0.06, z: 0.27}
+  elbowPull: 0.6
+  headTurnSpeed: 4
+  cameraDistance: 1.6
+  cameraRight: 0.3
+  cameraAboveHead: 0.3
+  fieldOfView: 50
+  aimDistance: 1.05
+  aimRight: 0.4
+  aimFieldOfView: 38

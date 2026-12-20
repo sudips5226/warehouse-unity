@@ -17,7 +17,60 @@ public static class TrialBuild
     const string Out = WarehouseBuilder.Out;
     const string ScenePath = Out + "Warehouse.unity";
 
-    [MenuItem("Trial/Generate scene")]
+    // ------------------------------------------------------------------ menu for working on your PC
+
+    [MenuItem("Trial/1. Make the warehouse and open it", priority = 1)]
+    static void MakeAndOpen()
+    {
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        PlayerSetup();
+        Generate();
+        EditorSceneManager.OpenScene(ScenePath);
+        Debug.Log("[Trial] ready: press Play (the triangle at the top) to try it");
+    }
+
+    [MenuItem("Trial/2. Build and run on my Android phone", priority = 2)]
+    static void BuildAndroid()
+    {
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android &&
+            !EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android))
+        {
+            EditorUtility.DisplayDialog("Android isn't installed", "Unity Hub > Installs > this Unity version > Manage > Add modules: tick Android Build Support (with OpenJDK and Android SDK & NDK Tools), then try again.", "OK");
+            return;
+        }
+        PlayerSetup();
+        Generate();
+        EditorSceneManager.OpenScene(ScenePath);
+        Directory.CreateDirectory("Builds/Android");
+        var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+        {
+            scenes = new[] { ScenePath },
+            locationPathName = "Builds/Android/WarehouseU.apk",
+            target = BuildTarget.Android,
+            options = BuildOptions.AutoRunPlayer,
+        });
+        var r = report.summary;
+        Debug.Log($"[Trial] Android build {r.result}: {r.totalSize / 1e6:0.0} MB in {r.totalTime.TotalMinutes:0.0} min");
+        if (r.result != BuildResult.Succeeded)
+            EditorUtility.DisplayDialog("Android build failed", "The Console window (Window > General > Console) shows why. Is the phone plugged in with USB debugging on, and did you allow this PC on the phone?", "OK");
+    }
+
+    [MenuItem("Trial/3. Move tuning sliders", priority = 3)]
+    static void ShowTuning()
+    {
+        var t = AssetDatabase.LoadAssetAtPath<MoveTuning>("Assets/Resources/MoveTuning.asset");
+        if (t == null)
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/Resources")) AssetDatabase.CreateFolder("Assets", "Resources");
+            t = ScriptableObject.CreateInstance<MoveTuning>();
+            AssetDatabase.CreateAsset(t, "Assets/Resources/MoveTuning.asset");
+        }
+        Selection.activeObject = t;
+        EditorGUIUtility.PingObject(t);
+    }
+
+    [MenuItem("Trial/Generate scene (no opening)", priority = 20)]
     public static void Generate()
     {
         AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -276,6 +329,12 @@ public static class TrialBuild
         PlayerSettings.stripEngineCode = true;
         PlayerSettings.SplashScreen.show = false;
         PlayerSettings.gpuSkinning = true;
+        // Android (for trying moves on an Android phone from your PC)
+        PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.sudips5226.warehouseunity");
+        PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+        PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+        PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
+        PlayerSettings.Android.bundleVersionCode = int.TryParse(Environment.GetEnvironmentVariable("GITHUB_RUN_NUMBER"), out var n) ? n : 1;
         PlayerSettings.MTRendering = true;
     }
 
