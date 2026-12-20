@@ -436,13 +436,15 @@ public class Soldier : MonoBehaviour
         Vector3 lWrist = root.TransformPoint(grip) + rotW * (foregripLocal + new Vector3(-0.03f, -0.05f, -0.04f));
         anim.SetIKPosition(AvatarIKGoal.RightHand, rWrist);
         anim.SetIKPosition(AvatarIKGoal.LeftHand, lWrist);
-        anim.SetIKPositionWeight(AvatarIKGoal.RightHand, ikWeight);
-        anim.SetIKPositionWeight(AvatarIKGoal.LeftHand, ikWeight);
+        // running free the animation's own arms carry the rifle (they pump with the stride), so IK lets go
+        float handIk = ikWeight * (1f - lowered);
+        anim.SetIKPositionWeight(AvatarIKGoal.RightHand, handIk);
+        anim.SetIKPositionWeight(AvatarIKGoal.LeftHand, handIk);
         // elbows down and out, the way soldiers hold a carbine
         anim.SetIKHintPosition(AvatarIKHint.RightElbow, root.TransformPoint(shoulderLocal + new Vector3(0.25f, -0.35f, 0.05f)));
         anim.SetIKHintPosition(AvatarIKHint.LeftElbow, root.TransformPoint(shoulderLocal + new Vector3(-0.2f, -0.4f, 0.25f)));
-        anim.SetIKHintPositionWeight(AvatarIKHint.RightElbow, ikWeight * 0.6f);
-        anim.SetIKHintPositionWeight(AvatarIKHint.LeftElbow, ikWeight * 0.6f);
+        anim.SetIKHintPositionWeight(AvatarIKHint.RightElbow, handIk * 0.6f);
+        anim.SetIKHintPositionWeight(AvatarIKHint.LeftElbow, handIk * 0.6f);
     }
 
     Vector3 foregripLocal = new Vector3(0, 0.05f, 0.36f);
@@ -500,20 +502,54 @@ public class Soldier : MonoBehaviour
             if (haveGunInHand) Apply(rHand.localToWorldMatrix * gunInHand);
             return;
         }
+        Vector3 p; Quaternion q;
         if (ikWeight >= 0.999f || !haveGunInHand)
         {
-            Apply(ikWorld);
-            gunInHand = rHand.worldToLocalMatrix * ikWorld;
-            haveGunInHand = true;
+            p = ikWorld.GetColumn(3); q = ikWorld.rotation;
+            if (lowered < 0.01f)
+            {
+                gunInHand = rHand.worldToLocalMatrix * ikWorld;
+                haveGunInHand = true;
+            }
         }
         else
         {
             // reloading or throwing: the rifle goes with the right hand
             Matrix4x4 inHand = rHand.localToWorldMatrix * gunInHand;
-            Vector3 p = Vector3.Lerp(inHand.GetColumn(3), ikWorld.GetColumn(3), ikWeight);
-            Quaternion q = Quaternion.Slerp(inHand.rotation, ikWorld.rotation, ikWeight);
-            gun.SetPositionAndRotation(p, q);
+            p = Vector3.Lerp(inHand.GetColumn(3), ikWorld.GetColumn(3), ikWeight);
+            q = Quaternion.Slerp(inHand.rotation, ikWorld.rotation, ikWeight);
         }
+        // running free: the rifle sits in the animated hands, pistol grip in the right palm, handguard in the left
+        float carry = lowered * ikWeight;
+        if (carry > 0.001f && HandsPose(out var hp, out var hq))
+        {
+            p = Vector3.Lerp(p, hp, carry);
+            q = Quaternion.Slerp(q, hq, carry);
+        }
+        gun.SetPositionAndRotation(p, q);
+    }
+
+    Transform rPalm, lPalm, lHand;
+
+    /// Where the rifle goes if both animated hands hold it: grip at the right palm, pointing so the
+    /// handguard lies in the left palm, top of the rifle kept as upright as the hands allow.
+    bool HandsPose(out Vector3 pos, out Quaternion rot)
+    {
+        pos = Vector3.zero; rot = Quaternion.identity;
+        if (lHand == null) lHand = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+        if (rPalm == null) rPalm = anim.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
+        if (lPalm == null) lPalm = anim.GetBoneTransform(HumanBodyBones.LeftMiddleProximal);
+        if (lHand == null || rHand == null) return false;
+        Vector3 r = rPalm != null ? Vector3.Lerp(rHand.position, rPalm.position, 0.6f) : rHand.position;
+        Vector3 l = lPalm != null ? Vector3.Lerp(lHand.position, lPalm.position, 0.6f) : lHand.position;
+        Vector3 along = l - r;
+        if (along.sqrMagnitude < 0.01f) return false;
+        Vector3 up = Vector3.ProjectOnPlane(transform.up, along.normalized);
+        // the handguard sits a little above the line from the grip (foregripLocal), so tilt by that much
+        Quaternion toGrip = Quaternion.FromToRotation(foregripLocal.normalized, Vector3.forward);
+        rot = Quaternion.LookRotation(along.normalized, up) * toGrip;
+        pos = r - rot * new Vector3(0, -0.02f, 0);
+        return true;
     }
 
     void Apply(Matrix4x4 m)
