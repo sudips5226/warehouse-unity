@@ -541,6 +541,9 @@ namespace Bunker
                 return $"YOU WERE KILLED\n<size=30>watching {t.callsign}</size>";
             }
             if (Time.time < bannerUntil) return banner;
+            var key = world.key;
+            if (me != null && key != null && key.prying == me && key.progress > 0f)
+                return $"<size=34><color=#ffd070>PRYING THE KEY LOOSE {Mathf.RoundToInt(key.progress * 100f)}%</color></size>";
             if (me != null && me.HasKey)
             {
                 var door = world.door;

@@ -756,6 +756,20 @@ namespace Bunker
                 return;
             }
             if (!hasDest) { me.moveInput = Vector2.zero; LookAround(dt); return; }
+            // at the key: stay put while it comes loose, watching the doorways
+            var key = match.world.key;
+            if (goal == Goal.GetKey && key != null && key.Loose)
+            {
+                Vector3 kd = key.transform.position - transform.position;
+                if (Mathf.Abs(kd.y) < 1.5f && new Vector2(kd.x, kd.z).magnitude < 1.0f)
+                {
+                    me.moveInput = Vector2.zero;
+                    me.SetCrouch(p.caution > 0.5f);
+                    if (key.prying == me && thought != "Prying the key loose... cover me!") { Say("Prying the key loose... cover me!"); Callout("Getting the key, cover me!"); }
+                    LookAround(dt);
+                    return;
+                }
+            }
 
             Vector3 next = NextWaypoint();
             Vector3 to = next - transform.position;

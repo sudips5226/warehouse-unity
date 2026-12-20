@@ -215,13 +215,18 @@ namespace Bunker
         }
     }
 
-    /// The one key to the blast door. Whoever walks over it picks it up; it drops where its carrier dies.
+    /// The one key to the blast door, locked to its stand: whoever stands at it for 3 seconds pries it loose
+    /// (a loud scrape that carries), and it drops where its carrier dies (then it's free to grab).
     public class KeyItem : MonoBehaviour
     {
         public Light glow;
         public Vector3 home;
         public Soldier holder;
-        float spin;
+        public float progress;               // prying it off the stand (0..1)
+        public Soldier prying;
+        bool onStand = true;
+        float spin, lastScrape;
+        public const float PrySeconds = 3f;
 
         void Update()
         {
@@ -248,17 +253,40 @@ namespace Bunker
             spin += Time.deltaTime * 60f;
             transform.rotation = Quaternion.Euler(0, spin, 0);
             if (!bus.Running) return;
+            // who is at the key; two squads at once and nobody gets it
+            Soldier at = null;
+            bool contested = false;
             foreach (var s in Game.I.soldiers)
             {
                 if (s.Dead) continue;
                 Vector3 d = s.transform.position + Vector3.up * 0.9f - transform.position;
-                if (Mathf.Abs(d.y) < 1.3f && new Vector2(d.x, d.z).magnitude < 1.1f)
+                if (Mathf.Abs(d.y) < 1.3f && new Vector2(d.x, d.z).magnitude < 1.2f)
                 {
-                    holder = s;
-                    bus.KeyTaken(s);
-                    break;
+                    if (at != null && at.team != s.team) contested = true;
+                    if (at == null || s == prying) at = s;
                 }
             }
+            if (at == null || contested) { progress = Mathf.Max(0f, progress - Time.deltaTime / PrySeconds); if (at == null) prying = null; return; }
+            if (!onStand) { Take(at, bus); return; }
+            if (prying != null && prying.team != at.team) progress = 0f;
+            prying = at;
+            progress += Time.deltaTime / PrySeconds;
+            if (Time.time - lastScrape > 0.5f)
+            {
+                lastScrape = Time.time;
+                Fx.I.Play(SoundSynth.Hatch, transform.position, 0.35f, 1.6f);
+                SoundBus.Emit(transform.position, 25f, SoundKind.Trap, at);
+            }
+            if (progress >= 1f) Take(at, bus);
+        }
+
+        void Take(Soldier s, BunkerMatch bus)
+        {
+            holder = s;
+            onStand = false;
+            progress = 0f;
+            prying = null;
+            bus.KeyTaken(s);
         }
 
         public bool Loose => holder == null;
