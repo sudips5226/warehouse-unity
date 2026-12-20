@@ -24,13 +24,11 @@ jobs:
     steps:
       - name: Check the secrets are saved
         env:
-          L: ${{ secrets.UNITY_LICENSE }}
           E: ${{ secrets.UNITY_EMAIL }}
           P: ${{ secrets.UNITY_PASSWORD }}
           A: ${{ secrets.ANIMS_TOKEN }}
         run: |
           missing=""
-          [ -n "$L" ] || missing="$missing UNITY_LICENSE"
           [ -n "$E" ] || missing="$missing UNITY_EMAIL"
           [ -n "$P" ] || missing="$missing UNITY_PASSWORD"
           [ -n "$A" ] || missing="$missing ANIMS_TOKEN"
@@ -70,15 +68,15 @@ jobs:
             Library-iOS-
 
       - name: Generate the game and build the Xcode project
-        uses: game-ci/unity-builder@v4
+        # v6 takes a free Personal seat with just your Unity email and password (no license file needed)
+        # and gives it back when the build ends.
+        uses: game-ci/unity-builder@v6
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           targetPlatform: iOS
           unityVersion: auto
-          containerRegistryImageVersion: '4'
           buildMethod: TrialBuild.BuildIOS
           buildName: iOS
           enableGpu: true

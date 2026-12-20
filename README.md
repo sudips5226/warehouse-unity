@@ -25,8 +25,9 @@ GitHub Actions (`.github/workflows/build.yml`) on every push to main:
    (artifact "pictures"), and writes the Xcode project.
 2. macOS: Xcode builds an unsigned `.ipa`, published as a Release. Install it with Sideloadly.
 
-Needs four repository secrets: `UNITY_LICENSE` (contents of Unity_lic.ulf from Unity Hub, free Personal
-license), `UNITY_EMAIL`, `UNITY_PASSWORD`, and `ANIMS_TOKEN` (read-only access to game1-anims).
+Needs three repository secrets: `UNITY_EMAIL` and `UNITY_PASSWORD` (the Unity account with the free Personal
+license; GameCI takes a Personal seat for each build and returns it), and `ANIMS_TOKEN` (read-only access to
+game1-anims).
 
 ## Credits
 - Soldier: Microsoft Rocketbox (MIT).
