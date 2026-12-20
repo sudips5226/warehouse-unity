@@ -1,12 +1,14 @@
 name: Bunker build
 
-# Started by hand (Actions tab > Bunker build > Run workflow), on any branch.
+# Runs on every push to the bunker-maze branch (a commit message with [skip ci] skips it), or by hand.
 # 1. sim: a Linux build that the build machine runs with no screen: 12 bots play a whole bunker match,
 #    and the job log shows what happened and what each bot was thinking.
 # 2. android: an APK to try on your phone (artifact "bunker-apk"), and pictures of a sample bunker
 #    (artifact "bunker-pictures", also kept on the bunker-pictures branch).
 # The two run one after the other, so only one Unity seat is in use at a time.
 on:
+  push:
+    branches: [bunker-maze]
   workflow_dispatch:
     inputs:
       what:
@@ -22,7 +24,7 @@ concurrency:
 
 jobs:
   sim:
-    if: inputs.what != 'android'
+    if: github.event_name == 'push' || inputs.what != 'android'
     runs-on: ubuntu-latest
     timeout-minutes: 100
     steps:
@@ -85,7 +87,7 @@ jobs:
 
   android:
     needs: sim
-    if: always() && inputs.what != 'sim'
+    if: always() && (github.event_name == 'push' || inputs.what != 'sim')
     runs-on: ubuntu-latest
     timeout-minutes: 100
     steps:
