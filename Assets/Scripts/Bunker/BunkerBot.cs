@@ -370,6 +370,13 @@ namespace Bunker
                 scores.TryGetValue(Goal.Regroup, out var cur);
                 scores[Goal.Regroup] = Mathf.Max(cur, p.loyalty * (0.35f + r) * (lead.isPlayer ? 1.25f : 1f));
             }
+            // your order to your squad: "follow me" weighs on them (some listen more than others)
+            if (match.squadFollow && match.player != null && !match.player.Dead && me.team == match.player.team)
+            {
+                float far = Vector3.Distance(match.player.transform.position, transform.position);
+                scores.TryGetValue(Goal.Regroup, out var rg);
+                scores[Goal.Regroup] = Mathf.Max(rg, 0.5f + p.loyalty * 0.6f + Mathf.Clamp01((far - 5f) / 10f) * 0.6f);
+            }
             if (p.patience > 0.45f && threat > 0.1f && target == null)
                 scores[Goal.Ambush] = p.patience * 0.6f + p.cunning * 0.25f + p.discipline * 0.1f - p.curiosity * 0.2f;
             // the opening minute: the patient ones hold their start room and listen before moving

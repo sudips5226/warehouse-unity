@@ -114,6 +114,8 @@ namespace Bunker
         readonly List<Text> labels = new List<Text>();
         AudioSource breath;
         GameObject swapBtn;
+        Text orderText;
+        Image orderImg;
         Text swapText;
         GunCase swapCase;
 
@@ -165,6 +167,12 @@ namespace Bunker
                 ((RectTransform)swapBtn.transform).sizeDelta = new Vector2(360, 90);
                 swapText.fontSize = 30;
                 swapBtn.SetActive(false);
+                // an order for your two teammates
+                var o = Btn(root, "SQUAD: OWN WAY", new Vector2(-520, 470), new Color(0.3f, 0.45f, 0.6f, 0.6f), () => match.squadFollow = !match.squadFollow);
+                ((RectTransform)o.transform).sizeDelta = new Vector2(300, 70);
+                orderText = o.GetComponentInChildren<Text>();
+                orderText.fontSize = 26;
+                orderImg = o.GetComponent<Image>();
                 breath = gameObject.AddComponent<AudioSource>();
                 breath.clip = SoundSynth.Breath;
                 breath.loop = true;
@@ -263,6 +271,12 @@ namespace Bunker
 
         void SwapPrompt()
         {
+            if (orderText != null)
+            {
+                orderText.text = match.squadFollow ? "SQUAD: FOLLOW ME" : "SQUAD: OWN WAY";
+                orderImg.color = match.squadFollow ? new Color(0.3f, 0.6f, 0.9f, 0.85f) : new Color(0.3f, 0.45f, 0.6f, 0.6f);
+                orderImg.gameObject.SetActive(match.phase == BunkerMatch.Phase.Playing && !me.Dead);
+            }
             if (me == null || swapBtn == null) return;
             swapCase = null;
             if (!me.Dead && match.Running)

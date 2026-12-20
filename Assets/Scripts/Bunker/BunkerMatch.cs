@@ -36,6 +36,7 @@ namespace Bunker
         public bool WaterRising => MatchTime >= FloodStart;
         public int KeyAlertLevel { get; private set; } = 1;
         public bool simulation;          // no player: 12 bots, for testing on the build machine
+        public bool squadFollow;         // your order to your two teammates: stay with me (or play their own game)
 
         public readonly List<Soldier>[] squads = new List<Soldier>[MazeLayout.Squads];
         public readonly Soldier[] leaders = new Soldier[MazeLayout.Squads];
