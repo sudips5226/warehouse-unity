@@ -37,7 +37,8 @@ public class ImportRules : AssetPostprocessor
         if (assetPath.StartsWith(Soldier))
         {
             mi.importAnimation = false;
-            mi.globalScale = 1f;
+            // the Rocketbox mesh comes in 100 times too big (a 158 m soldier) whatever the file-units setting
+            mi.globalScale = 0.01f;
         }
         else
         {
@@ -77,8 +78,10 @@ public class ImportRules : AssetPostprocessor
             return;
         var ti = (TextureImporter)assetImporter;
         var file = System.IO.Path.GetFileNameWithoutExtension(assetPath);
-        if (file.EndsWith("_normal"))
-            ti.textureType = TextureImporterType.NormalMap;
+        // without this, the textures were imported as cube maps and every material came out untextured
+        ti.textureShape = TextureImporterShape.Texture2D;
+        ti.textureType = file.EndsWith("_normal") ? TextureImporterType.NormalMap : TextureImporterType.Default;
+        ti.wrapMode = TextureWrapMode.Repeat;
         if (file.EndsWith("_mask") || file.EndsWith("_normal"))
             ti.sRGBTexture = false;
         ti.anisoLevel = 4;
