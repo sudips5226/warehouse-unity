@@ -280,7 +280,7 @@ public static class SoldierBuilder
     static Dictionary<string, float> steps = new Dictionary<string, float>();
 
     /// Plays a clip on the soldier at a given time (Editor, no play mode needed).
-    static void Pose(Animator anim, AnimationClip clip, float t)
+    public static void Pose(Animator anim, AnimationClip clip, float t)
     {
         var graph = PlayableGraph.Create("pose");
         graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
@@ -363,7 +363,7 @@ public static class SoldierBuilder
 
     // ------------------------------------------------------------------ animator
 
-    static AnimationClip Clip(string file)
+    public static AnimationClip Clip(string file)
     {
         var all = AssetDatabase.LoadAllAssetsAtPath(Anims + file + ".fbx");
         var clip = all.OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__preview__"));

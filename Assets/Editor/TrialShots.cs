@@ -72,6 +72,9 @@ public static class TrialShots
         }
         Object.DestroyImmediate(group);
 
+        KneeCheck(prefab);
+        SprintStrip(cam, prefab);
+
         // what you see in a match: your soldier from over the right shoulder, aiming down the hall
         var me = (Soldier)PrefabUtility.InstantiatePrefab(prefab);
         me.transform.SetPositionAndRotation(new Vector3(-2f, 0, -14.3f), Quaternion.identity);
@@ -88,6 +91,72 @@ public static class TrialShots
         cam.transform.SetPositionAndRotation(me.transform.position + new Vector3(1.6f, 1.4f, 1.2f), Quaternion.LookRotation(me.transform.position + Vector3.up * 1.2f - (me.transform.position + new Vector3(1.6f, 1.4f, 1.2f))));
         Render(cam, "gun_hold", 40f);
         Debug.Log("[Trial] pictures saved in " + Path.GetFullPath(Dir));
+    }
+
+    /// Knee bend (degrees between thigh and shin, 0 = straight) through a cycle of each move: in the
+    /// Mixamo file itself, and on our soldier, both posed straight from the clip and as the game plays it.
+    static void KneeCheck(Soldier prefab)
+    {
+        float Knee(Animator a, bool left)
+        {
+            var hip = a.GetBoneTransform(left ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg);
+            var knee = a.GetBoneTransform(left ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg);
+            var foot = a.GetBoneTransform(left ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot);
+            return Vector3.Angle(knee.position - hip.position, foot.position - knee.position);
+        }
+        foreach (var file in new[] { "sprint forward", "run forward", "walk forward" })
+        {
+            var clip = SoldierBuilder.Clip(file);
+            if (clip == null) continue;
+            // 1. the Mixamo skeleton in the file
+            var srcModel = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Anims/" + file + ".fbx");
+            var src = (GameObject)Object.Instantiate(srcModel);
+            var srcAnim = src.GetComponent<Animator>();
+            // 2. our soldier, posed from the clip
+            var s = (Soldier)PrefabUtility.InstantiatePrefab(prefab);
+            s.transform.position = new Vector3(30, 0, 30);
+            float sMin = 999, sMax = 0, dMin = 999, dMax = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                float t = clip.length * i / 40f;
+                if (srcAnim != null && srcAnim.isHuman)
+                {
+                    SoldierBuilder.Pose(srcAnim, clip, t);
+                    float k = Knee(srcAnim, true); sMin = Mathf.Min(sMin, k); sMax = Mathf.Max(sMax, k);
+                }
+                SoldierBuilder.Pose(s.anim, clip, t);
+                float d = Knee(s.anim, true); dMin = Mathf.Min(dMin, d); dMax = Mathf.Max(dMax, d);
+            }
+            // 3. our soldier as the game plays it (Animator, blend trees, IK)
+            float speed = file.StartsWith("sprint") ? Soldier.SprintSpeed : file.StartsWith("run") ? Soldier.RunSpeed : Soldier.WalkSpeed;
+            bool free = !file.StartsWith("run");
+            s.EditorPose(new Vector3(0, 0, speed), false, false, free ? 1f : 0f, 0f, null, 1f);
+            float gMin = 999, gMax = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                s.anim.Update(1f / 60f);
+                float g = Knee(s.anim, true); gMin = Mathf.Min(gMin, g); gMax = Mathf.Max(gMax, g);
+            }
+            Debug.Log($"[Trial] knee {file}: Mixamo file {sMin:0}-{sMax:0} deg (avatar {(srcAnim != null ? srcAnim.isHuman.ToString() : "none")}), soldier from clip {dMin:0}-{dMax:0}, soldier in game {gMin:0}-{gMax:0}");
+            Object.DestroyImmediate(src);
+            Object.DestroyImmediate(s.gameObject);
+        }
+    }
+
+    /// Six moments of one sprint stride, seen from the side.
+    static void SprintStrip(Camera cam, Soldier prefab)
+    {
+        var group = new GameObject("strip");
+        for (int i = 0; i < 6; i++)
+        {
+            var s = (Soldier)PrefabUtility.InstantiatePrefab(prefab);
+            s.transform.SetParent(group.transform);
+            s.transform.SetPositionAndRotation(new Vector3(-6f + i * 1.6f, 0, 6f), Quaternion.Euler(0, 90f, 0));
+            s.EditorPose(new Vector3(0, 0, Soldier.SprintSpeed), false, false, 1f, 0f, null, 1f + i * 0.5f / 6f);
+            s.SetTeamLook(new Color(0.9f, 0.95f, 1f));
+        }
+        View(cam, new Vector3(-2f, 1.1f, 1.2f), new Vector3(-2f, 0.9f, 6f), "sprint_side_strip", 60f);
+        Object.DestroyImmediate(group);
     }
 
     static void View(Camera cam, Vector3 from, Vector3 at, string name, float fov = 62f)
