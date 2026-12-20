@@ -23,6 +23,10 @@ underground military bunker that is a new random maze every match.
   own way of choosing what to do every half second. Press **BRAINS** to see what each bot near you is thinking.
   The end screen lists every bot's personality. Nothing is online: it all runs on the phone.
 
+- **Buttons** (on top of the warehouse controls): TORCH (on/off), BRAINS (what the bots near you are thinking and
+  how much of the map they remember), SQUAD (your two teammates follow you, or play their own game), and a TAKE
+  button next to a gun case. On a PC: F torch, X take the gun, the rest as in the warehouse.
+
 Code: `Assets/Scripts/Bunker/` (maze, builder, match, bots, HUD) and `Assets/Editor/BunkerScene.cs`.
 
 ### Building the bunker
