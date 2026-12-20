@@ -60,6 +60,9 @@ namespace Bunker
         // east[l, x, y]: between (x, y) and (x + 1, y); north[l, x, y]: between (x, y) and (x, y + 1)
         public readonly Link[,,] east = new Link[Levels, Size, Size];
         public readonly Link[,,] north = new Link[Levels, Size, Size];
+        // where each doorway sits along its wall: -3, 0 or +3 m from the middle (so doorways don't line up into long sightlines)
+        public readonly float[,,] eastOff = new float[Levels, Size, Size];
+        public readonly float[,,] northOff = new float[Levels, Size, Size];
         public readonly List<Stair> stairs = new List<Stair>();
         public readonly CellId[] starts = new CellId[Squads];
         public CellId keyCell;
@@ -79,6 +82,13 @@ namespace Bunker
             this.seed = seed;
             rng = new Random(seed);
             for (int l = 0; l < Levels; l++) CarveLevel(l);
+            for (int l = 0; l < Levels; l++)
+                for (int x = 0; x < Size; x++)
+                    for (int y = 0; y < Size; y++)
+                    {
+                        eastOff[l, x, y] = (rng.Next(3) - 1) * DoorOffset;
+                        northOff[l, x, y] = (rng.Next(3) - 1) * DoorOffset;
+                    }
             PlaceStarts();
             PlaceStairs();
             PlaceKeyAndExit();
@@ -115,6 +125,37 @@ namespace Bunker
                 case 2: return c.x > 0 ? east[c.l, c.x - 1, c.y] : Link.Wall;
                 default: return c.y > 0 ? north[c.l, c.x, c.y - 1] : Link.Wall;
             }
+        }
+
+        /// Where the doorway in a room's wall (direction d) sits along that wall, in metres from its middle
+        /// (along z for east/west walls, along x for north/south walls). Open sides: 0.
+        public float DoorOff(CellId c, int d)
+        {
+            if (LinkTo(c, d) != Link.Door) return 0f;
+            switch (d)
+            {
+                case 0: return eastOff[c.l, c.x, c.y];
+                case 1: return northOff[c.l, c.x, c.y];
+                case 2: return eastOff[c.l, c.x - 1, c.y];
+                default: return northOff[c.l, c.x, c.y - 1];
+            }
+        }
+
+        /// True if something of radius r at (sx, sz) in the room would stand in front of one of its doorways.
+        public bool NearDoor(CellId c, float sx, float sz, float r)
+        {
+            float h = Cell * 0.5f;
+            for (int d = 0; d < 4; d++)
+            {
+                var link = LinkTo(c, d);
+                if (link == Link.Wall) continue;
+                float off = DoorOff(c, d);
+                float wallDist = d == 0 ? h - sx : d == 1 ? h - sz : d == 2 ? sx + h : sz + h;
+                float along = d == 0 || d == 2 ? sz : sx;
+                if (link == Link.Open) { if (wallDist < r + 1.2f) return true; continue; }
+                if (wallDist < r + 2.0f && Math.Abs(along - off) < r + DoorWidth * 0.5f + 0.6f) return true;
+            }
+            return false;
         }
 
         public static readonly int[] DX = { 1, 0, -1, 0 }, DY = { 0, 1, 0, -1 };
@@ -377,7 +418,8 @@ namespace Bunker
                     foreach (var m in medkits) if (m.cell == c) dup = true;
                     foreach (var t in traps) if (t.cell == c) dup = true;
                     if (dup) continue;
-                    medkits.Add((c, 3.9f, -3.9f));
+                    if (!FreeCorner(c, out var mx, out var mz)) continue;
+                    medkits.Add((c, mx, mz));
                     break;
                 }
             }
@@ -397,10 +439,26 @@ namespace Bunker
                     foreach (var m in medkits) if (m.cell == c) dup = true;
                     foreach (var t in traps) if (t.cell == c) dup = true;
                     if (dup) continue;
-                    guns.Add((c, -3.9f, 3.9f, 1 + i % 3));
+                    if (!FreeCorner(c, out var gx, out var gz)) continue;
+                    guns.Add((c, gx, gz, 1 + i % 3));
                     break;
                 }
             }
+        }
+
+        /// A corner of the room clear of its doorways.
+        bool FreeCorner(CellId c, out float x, out float z)
+        {
+            int start = rng.Next(4);
+            for (int k = 0; k < 4; k++)
+            {
+                int q = (start + k) % 4;
+                x = (q & 1) == 0 ? -3.9f : 3.9f;
+                z = (q & 2) == 0 ? -3.9f : 3.9f;
+                if (!NearDoor(c, x, z, 0.6f)) return true;
+            }
+            x = z = 0;
+            return false;
         }
 
         void PlaceLamps()
@@ -437,7 +495,7 @@ namespace Bunker
                             if (used.Contains(k)) continue;
                             var (sx, sz) = slots[k];
                             if (stairHere && Math.Abs(sz) < StairHalfWidth + 1.2f) continue;
-                            if (Math.Abs(sx - DoorOffset) < 1.9f || Math.Abs(sz - DoorOffset) < 1.9f) continue;
+                            if (NearDoor(c, sx, sz, 1.0f)) continue;
                             if (c == keyCell && Math.Abs(sx - keyLx) < 1.5f && Math.Abs(sz - keyLz) < 1.5f) continue;
                             bool clash = false;
                             foreach (var t in traps)

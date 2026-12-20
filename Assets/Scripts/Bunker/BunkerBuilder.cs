@@ -30,8 +30,7 @@ namespace Bunker
         /// Where you stand to go through the doorway (or open side) from a room in direction d.
         public static Vector3 DoorPoint(MazeLayout m, CellId c, int d)
         {
-            var link = m.LinkTo(c, d);
-            float off = link == Link.Open ? 0f : MazeLayout.DoorOffset;
+            float off = m.DoorOff(c, d);
             float half = MazeLayout.Cell * 0.5f;
             switch (d)
             {
@@ -164,7 +163,7 @@ namespace Bunker
                     Link link = (bx == 0 || bx == n) ? Link.Wall : m.east[l, bx - 1, y];
                     float wx = -half + bx * C, cz = -half + (y + 0.5f) * C;
                     bool exit = l == m.exitCell.l && m.exitCell.y == y && ((bx == n && m.exitSide == 0 && m.exitCell.x == n - 1) || (bx == 0 && m.exitSide == 2 && m.exitCell.x == 0));
-                    WallRun(w, l, new Vector3(wx, y0, cz), true, link, exit);
+                    WallRun(w, l, new Vector3(wx, y0, cz), true, link, exit, (bx == 0 || bx == n) ? 0f : m.eastOff[l, bx - 1, y]);
                 }
             for (int by = 0; by <= n; by++)
                 for (int x = 0; x < n; x++)
@@ -172,7 +171,7 @@ namespace Bunker
                     Link link = (by == 0 || by == n) ? Link.Wall : m.north[l, x, by - 1];
                     float wz = -half + by * C, cx = -half + (x + 0.5f) * C;
                     bool exit = l == m.exitCell.l && m.exitCell.x == x && ((by == n && m.exitSide == 1 && m.exitCell.y == n - 1) || (by == 0 && m.exitSide == 3 && m.exitCell.y == 0));
-                    WallRun(w, l, new Vector3(cx, y0, wz), false, link, exit);
+                    WallRun(w, l, new Vector3(cx, y0, wz), false, link, exit, (by == 0 || by == n) ? 0f : m.northOff[l, x, by - 1]);
                 }
 
             foreach (var s in m.stairs)
@@ -233,7 +232,7 @@ namespace Bunker
 
         /// One 10 m stretch of wall between two rooms (or the outside), centred at `mid` on the floor.
         /// alongZ: the wall runs north-south (it sits on an east-west boundary line).
-        static void WallRun(BunkerWorld w, int l, Vector3 mid, bool alongZ, Link link, bool exit)
+        static void WallRun(BunkerWorld w, int l, Vector3 mid, bool alongZ, Link link, bool exit, float doorOff)
         {
             if (link == Link.Open)
             {
@@ -253,7 +252,7 @@ namespace Bunker
                 Piece(mid + Vector3.up * (Clear * 0.5f), new Vector3(T, Clear, len), alongZ);
                 return;
             }
-            float off = exit ? 0f : MazeLayout.DoorOffset;
+            float off = exit ? 0f : doorOff;
             float dw = exit ? 3.4f : MazeLayout.DoorWidth, dh = exit ? 3.4f : MazeLayout.DoorHeight;
             // left and right of the doorway, and above it
             float a0 = -len * 0.5f, a1 = off - dw * 0.5f, b0 = off + dw * 0.5f, b1 = len * 0.5f;

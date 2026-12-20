@@ -26,7 +26,7 @@ namespace Bunker
             for (int x = 0; x < n; x++)
                 for (int y = 0; y < n; y++) Rect(x * Px + Wall, y * Px + Wall, (x + 1) * Px, (y + 1) * Px, floor);
             int doorPx = Mathf.RoundToInt(MazeLayout.DoorWidth / MazeLayout.Cell * Px);
-            int doorOff = Mathf.RoundToInt((0.5f + MazeLayout.DoorOffset / MazeLayout.Cell) * Px);
+            int OffPx(float off) => Mathf.RoundToInt((0.5f + off / MazeLayout.Cell) * Px);
             // walls on the east/west lines, then north/south
             for (int bx = 0; bx <= n; bx++)
                 for (int y = 0; y < n; y++)
@@ -35,6 +35,7 @@ namespace Bunker
                     int x0 = bx * Px, y0 = y * Px;
                     if (link == Link.Open) { Rect(x0, y0 + Wall, x0 + Wall, y0 + Px, floor); continue; }
                     Rect(x0, y0, x0 + Wall, y0 + Px + Wall, wall);
+                    int doorOff = OffPx(m.eastOff[level, Mathf.Max(0, bx - 1), y]);
                     if (link == Link.Door) Rect(x0, y0 + doorOff - doorPx / 2 + Wall / 2, x0 + Wall, y0 + doorOff + doorPx / 2 + Wall / 2, floor);
                 }
             for (int by = 0; by <= n; by++)
@@ -44,6 +45,7 @@ namespace Bunker
                     int x0 = x * Px, y0 = by * Px;
                     if (link == Link.Open) { Rect(x0 + Wall, y0, x0 + Px, y0 + Wall, floor); continue; }
                     Rect(x0, y0, x0 + Px + Wall, y0 + Wall, wall);
+                    int doorOff = OffPx(m.northOff[level, x, Mathf.Max(0, by - 1)]);
                     if (link == Link.Door) Rect(x0 + doorOff - doorPx / 2 + Wall / 2, y0, x0 + doorOff + doorPx / 2 + Wall / 2, y0 + Wall, floor);
                 }
             // stairs: a bright ramp where it goes up from this level, a dim one where it arrives from below

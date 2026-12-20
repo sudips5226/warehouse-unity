@@ -393,6 +393,8 @@ namespace Bunker
             if (goal == Goal.Ambush && pick == Goal.Ambush && Time.time > ambushUntil) pick = Goal.Explore;   // waited long enough
             if (pick != goal) SetGoal(pick, holder, nearest);
             else Refresh(holder, nearest);
+            // a passing thought fades back to what it's doing
+            if (Time.time - thoughtAt > 9f && target == null && goalThought.Length > 0) thought = goalThought;
         }
 
         float Threat(out Soldier nearest, out float nearestDist)
@@ -445,6 +447,9 @@ namespace Bunker
             float floor = cell.l * MazeLayout.LevelHeight;
             if (cell.l >= MazeLayout.Levels - 1) return 0f;
             float rising = match.WaterRising ? 1f : 0f;
+            // everyone was told the flood starts at minute 4: careful bots on the bottom level head up early
+            if (!match.WaterRising && cell.l == 0 && match.MatchTime > BunkerMatch.FloodStart - 50f)
+                return 0.25f + p.caution * 0.3f + (1f - p.nerve) * 0.2f;
             float gap = floor + 1.2f - wy;         // how far below knee height the water is
             if (gap > 4f || (rising == 0f && gap > 0f)) return 0f;
             return Mathf.Clamp01(1f - gap / 4f) * (0.6f + rising * 0.4f);
@@ -496,6 +501,7 @@ namespace Bunker
                     Say(p.nerve < 0.4f ? "The water's coming up! Up, up!" : "Water's rising. Time to go up a level.");
                     break;
             }
+            goalThought = thought;
             Refresh(holder, nearest);
         }
 
@@ -615,6 +621,7 @@ namespace Bunker
                 s -= side * p.handed * 0.8f;
                 s += Mathf.Abs(c.x - 3) * 0.2f * p.greed + Random.Range(0f, 2f) * (1f - p.patience);
                 if (match.LevelFlooding(c.l)) s += 15f;
+                s -= c.l * Mathf.Clamp01((match.MatchTime - 100f) / 140f) * 4f;     // as the flood nears, explore higher up
                 if (s < best) { best = s; pick = c; }
             }
             Dest(BunkerWorld.Centre(pick) + new Vector3(Random.Range(-2f, 2f), 0, Random.Range(-2f, 2f)));
@@ -1031,7 +1038,11 @@ namespace Bunker
         void Say(string s)
         {
             thought = s;
+            thoughtAt = Time.time;
         }
+
+        float thoughtAt;
+        string goalThought = "";
 
         void Callout(string s)
         {
