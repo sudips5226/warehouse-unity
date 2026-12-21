@@ -267,6 +267,34 @@ public static class TrialBuild
         return m;
     }
 
+    /// A bullet hole: a dark centre with a ragged, lighter chipped edge that fades out.
+    static Texture2D HoleTexture()
+    {
+        const int n = 64;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = "bullet_hole" };
+        var rnd = new System.Random(7);
+        float[] jag = new float[24];
+        for (int i = 0; i < jag.Length; i++) jag[i] = 0.75f + (float)rnd.NextDouble() * 0.25f;
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                Vector2 v = new Vector2(x + 0.5f - n / 2f, y + 0.5f - n / 2f) / (n / 2f);
+                float d = v.magnitude;
+                float ang = (Mathf.Atan2(v.y, v.x) / (2f * Mathf.PI) + 0.5f) * jag.Length;
+                int k = Mathf.FloorToInt(ang) % jag.Length;
+                float edge = Mathf.Lerp(jag[k], jag[(k + 1) % jag.Length], ang - Mathf.Floor(ang));
+                Color c;
+                if (d < 0.28f) c = new Color(0.03f, 0.03f, 0.03f, 1f);                                   // the hole
+                else if (d < 0.42f) c = new Color(0.16f, 0.15f, 0.14f, 0.95f);                            // scorched rim
+                else if (d < edge) c = new Color(0.62f, 0.6f, 0.56f, Mathf.Lerp(0.7f, 0f, (d - 0.42f) / (edge - 0.42f)));   // chipped surface
+                else c = new Color(0, 0, 0, 0);
+                tex.SetPixel(x, y, c);
+            }
+        tex.Apply();
+        AssetDatabase.CreateAsset(tex, Out + "bullet_hole.asset");
+        return tex;
+    }
+
     static Texture2D SoftDot()
     {
         const int n = 64;
@@ -292,6 +320,11 @@ public static class TrialBuild
         fx.sparkMat = Particle("spark", new Color(3f, 2f, 1f, 1f), true, soft);
         fx.bloodMat = Particle("blood", new Color(0.5f, 0.05f, 0.03f, 0.9f), false, soft);
         fx.smokeMat = Particle("dust", new Color(0.6f, 0.57f, 0.52f, 0.5f), false, soft);
+        var hole = Particle("bullet_hole", new Color(1f, 1f, 1f, 1f), false, HoleTexture());
+        hole.SetFloat("_Cull", 0f);          // seen from either side
+        hole.renderQueue = (int)RenderQueue.Transparent - 50;
+        EditorUtility.SetDirty(hole);
+        fx.holeMat = hole;
         var g = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "grenade" };
         g.SetColor("_BaseColor", new Color(0.2f, 0.24f, 0.16f));
         g.SetFloat("_Smoothness", 0.35f);

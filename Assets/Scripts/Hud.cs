@@ -19,10 +19,11 @@ public class Hud : MonoBehaviour
     int stickPointer = -99;
     Vector2 stickOrigin, stickVec;
     bool sprintLock;
-    const float StickRadius = 110f;
+    float StickRadius = 110f;            // the stick's reach (canvas points); the layout editor can change it
+    Vector2 stickHome = new Vector2(330, 260);
 
     Vector2 lookDelta;
-    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality, peekL, peekR, exit, slow, view, brainsBtn, walkBtn;
+    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality, peekL, peekR, exit, slow, view, brainsBtn, walkBtn, layoutBtn;
     bool brains, walkToggle;
     Text reportText, slowLabel, viewLabel;
     int slowLevel, viewLevel;
@@ -105,12 +106,14 @@ public class Hud : MonoBehaviour
 
         // look area: the right 60% of the screen, under the buttons
         var lookArea = NewImage("Look", safe, square, new Color(0, 0, 0, 0));
+        lookImg = lookArea;
         Stretch(lookArea.rectTransform, new Vector2(0.4f, 0), new Vector2(1, 1));
         var la = lookArea.gameObject.AddComponent<DragArea>();
         la.onDrag = d => lookDelta += d * (1080f / Screen.height);
 
         // move area: the left 40%
         var moveArea = NewImage("Move", safe, square, new Color(0, 0, 0, 0));
+        moveImg = moveArea;
         Stretch(moveArea.rectTransform, new Vector2(0, 0), new Vector2(0.4f, 0.75f));
         var ma = moveArea.gameObject.AddComponent<DragArea>();
         ma.onDown = StickDown;
@@ -152,6 +155,16 @@ public class Hud : MonoBehaviour
             walkBtn = Button(safe, "WALK", new Vector2(0, 0), new Vector2(150, 740), 100, new Color(1, 1, 1, 0.3f));
             qualityLevel = Application.isMobilePlatform ? 0 : 1;      // phones start on LOW in the bunker (lots of lights)
         }
+
+        // the controls layout: move and resize any button or the stick, make them fainter or bolder, kept on the phone
+        layoutBtn = Button(safe, "LAYOUT", new Vector2(0, 1), new Vector2(520, -175), 90, new Color(1f, 0.85f, 0.4f, 0.3f));
+        Editing = false;
+        Item("FIRE R", fireR); Item("FIRE L", fireL); Item("AIM", aim); Item("JUMP", jump); Item("CROUCH", crouch);
+        Item("PRONE", prone); Item("RELOAD", reload); Item("NADE", grenade); Item("PEEK L", peekL); Item("PEEK R", peekR);
+        if (walkBtn != null) Item("WALK", walkBtn);
+        StickItem();
+        LoadLayout();
+        BuildLayoutBar();
 
         ammoText = NewText("Ammo", safe, 44, TextAnchor.MiddleCenter, new Vector2(1, 0), new Vector2(-230, 400));
         healthText = NewText("HealthText", safe, 26, TextAnchor.MiddleCenter, new Vector2(0.5f, 0), new Vector2(0, 80));
@@ -284,7 +297,7 @@ public class Hud : MonoBehaviour
     void PlaceStickHome()
     {
         stickBase.anchorMin = stickBase.anchorMax = Vector2.zero;
-        stickBase.anchoredPosition = new Vector2(330, 260);
+        stickBase.anchoredPosition = stickHome;
         stickKnob.anchoredPosition = Vector2.zero;
     }
 
@@ -328,6 +341,8 @@ public class Hud : MonoBehaviour
 
     void Update()
     {
+        if (layoutBtn.TakePress()) { if (Editing) EndEdit(); else BeginEdit(); }
+        if (Editing) { LayoutColors(); return; }
         if (sprintLock && stickPointer == -99)
         {
             stickVec = new Vector2(0, 1);           // keeps sprinting until you touch the stick again
@@ -411,6 +426,191 @@ public class Hud : MonoBehaviour
         fpsText.text = $"{fpsSmoothed:0} FPS   slowest {worstShown * 1000f:0} ms";
     }
 
+    // ------------------------------------------------------------------ controls layout editor
+
+    /// True while the layout editor is open: the game is paused and buttons can be dragged instead of pressed.
+    public static bool Editing { get; private set; }
+    Image lookImg, moveImg;
+    readonly System.Collections.Generic.List<LayoutItem> items = new System.Collections.Generic.List<LayoutItem>();
+    LayoutItem selected, stickItem;
+    RectTransform layoutBar;
+    Text layoutHint;
+    float pausedScale = 1f;
+
+    void Item(string key, HoldButton b)
+    {
+        var it = b.gameObject.AddComponent<LayoutItem>();
+        it.hud = this;
+        it.key = key;
+        it.rt = (RectTransform)b.transform;
+        it.img = b.image;
+        it.button = b;
+        it.label = b.GetComponentInChildren<Text>();
+        it.defPos = it.rt.anchoredPosition;
+        it.defSize = it.rt.sizeDelta.x;
+        it.defAlpha = b.baseColor.a;
+        it.size = it.defSize;
+        items.Add(it);
+    }
+
+    void StickItem()
+    {
+        var it = stickBase.gameObject.AddComponent<LayoutItem>();
+        it.hud = this;
+        it.key = "STICK";
+        it.rt = stickBase;
+        it.img = stickBase.GetComponent<Image>();
+        it.defPos = stickHome;
+        it.defSize = stickBase.sizeDelta.x;
+        it.defAlpha = it.img.color.a;
+        it.size = it.defSize;
+        stickItem = it;
+        items.Add(it);
+    }
+
+    void ApplyItem(LayoutItem it)
+    {
+        it.size = Mathf.Clamp(it.size, it.defSize * 0.5f, it.defSize * 2f);
+        it.alpha = Mathf.Clamp(it.alpha, 0.25f, 3f);
+        it.rt.sizeDelta = Vector2.one * it.size;
+        float a = Mathf.Clamp01(it.defAlpha * it.alpha);
+        if (it == stickItem)
+        {
+            StickRadius = it.size / 2.2f;
+            stickKnob.sizeDelta = Vector2.one * 90f * (it.size / it.defSize);
+            var c = it.img.color; c.a = a; it.img.color = c;
+            var k = stickKnob.GetComponent<Image>(); var kc = k.color; kc.a = Mathf.Clamp01(0.55f * it.alpha); k.color = kc;
+            stickHome = it.rt.anchoredPosition;
+            return;
+        }
+        if (it.label != null) it.label.fontSize = Mathf.RoundToInt(it.size * 0.2f);
+        var bc = it.button.baseColor; bc.a = a; it.button.baseColor = bc;
+        it.img.color = bc;
+    }
+
+    void LoadLayout()
+    {
+        foreach (var it in items)
+        {
+            string v = PlayerPrefs.GetString("hud." + it.key, "");
+            var parts = v.Split('|');
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (parts.Length == 4 && float.TryParse(parts[0], System.Globalization.NumberStyles.Float, inv, out float x)
+                && float.TryParse(parts[1], System.Globalization.NumberStyles.Float, inv, out float y)
+                && float.TryParse(parts[2], System.Globalization.NumberStyles.Float, inv, out float size)
+                && float.TryParse(parts[3], System.Globalization.NumberStyles.Float, inv, out float alpha))
+            {
+                it.rt.anchoredPosition = new Vector2(x, y);
+                it.size = size;
+                it.alpha = alpha;
+            }
+            ApplyItem(it);
+        }
+        PlaceStickHome();
+    }
+
+    void SaveLayout()
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (var it in items)
+        {
+            Vector2 p = it.rt.anchoredPosition;
+            PlayerPrefs.SetString("hud." + it.key, string.Format(inv, "{0}|{1}|{2}|{3}", p.x, p.y, it.size, it.alpha));
+        }
+        PlayerPrefs.Save();
+    }
+
+    void BuildLayoutBar()
+    {
+        layoutBar = NewImage("Layout bar", root, square, new Color(0.03f, 0.04f, 0.05f, 0.85f)).rectTransform;
+        layoutBar.anchorMin = layoutBar.anchorMax = new Vector2(0.5f, 0.5f);
+        layoutBar.anchoredPosition = new Vector2(0, 60);
+        layoutBar.sizeDelta = new Vector2(1180, 210);
+        layoutHint = NewText("Hint", layoutBar, 28, TextAnchor.MiddleCenter, new Vector2(0.5f, 1f), new Vector2(0, -38));
+        layoutHint.rectTransform.sizeDelta = new Vector2(1140, 60);
+        string[] names = { "SMALLER", "BIGGER", "FAINTER", "BOLDER", "RESET ALL", "DONE" };
+        for (int i = 0; i < names.Length; i++)
+        {
+            int k = i;
+            var img = NewImage(names[i], layoutBar, square, k == 5 ? new Color(0.2f, 0.55f, 0.3f, 0.95f) : new Color(0.3f, 0.32f, 0.36f, 0.95f));
+            var rt = img.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0f);
+            rt.sizeDelta = new Vector2(176, 84);
+            rt.anchoredPosition = new Vector2(-475f + k * 190f, 62f);
+            var t = NewText("Label", rt, 26, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), Vector2.zero);
+            t.text = names[i];
+            var b = img.gameObject.AddComponent<UnityEngine.UI.Button>();
+            b.targetGraphic = img;
+            b.onClick.AddListener(() => LayoutAction(k));
+        }
+        layoutBar.gameObject.SetActive(false);
+    }
+
+    void LayoutAction(int k)
+    {
+        if (k == 5) { EndEdit(); return; }
+        if (k == 4)
+        {
+            foreach (var it in items) { it.rt.anchoredPosition = it.defPos; it.size = it.defSize; it.alpha = 1f; ApplyItem(it); }
+            return;
+        }
+        if (selected == null) return;
+        if (k == 0) selected.size -= selected.defSize * 0.1f;
+        if (k == 1) selected.size += selected.defSize * 0.1f;
+        if (k == 2) selected.alpha -= 0.25f;
+        if (k == 3) selected.alpha += 0.25f;
+        ApplyItem(selected);
+    }
+
+    void BeginEdit()
+    {
+        Editing = true;
+        pausedScale = Time.timeScale;
+        Time.timeScale = 0f;
+        stickPointer = -99;
+        stickVec = Vector2.zero;
+        sprintLock = false;
+        PlaceStickHome();
+        lookImg.raycastTarget = moveImg.raycastTarget = false;
+        stickBase.GetComponent<Image>().raycastTarget = true;
+        selected = null;
+        layoutBar.gameObject.SetActive(true);
+        layoutBar.SetAsLastSibling();
+    }
+
+    void EndEdit()
+    {
+        foreach (var it in items) ApplyItem(it);
+        SaveLayout();
+        Editing = false;
+        Time.timeScale = pausedScale;
+        lookImg.raycastTarget = moveImg.raycastTarget = true;
+        stickBase.GetComponent<Image>().raycastTarget = false;
+        selected = null;
+        layoutBar.gameObject.SetActive(false);
+        PlaceStickHome();
+    }
+
+    void OnDestroy()
+    {
+        if (Editing) { Editing = false; Time.timeScale = pausedScale; }
+    }
+
+    public void Select(LayoutItem it) => selected = it;
+
+    void LayoutColors()
+    {
+        layoutHint.text = selected == null
+            ? "Game paused. Drag a button or the stick to move it, then tap it to size it or make it fainter."
+            : $"{selected.key}:  size {selected.size / selected.defSize * 100f:0}%   strength {selected.alpha * 100f:0}%";
+        foreach (var it in items)
+        {
+            if (it == stickItem) { stickItem.img.color = it == selected ? new Color(1f, 0.85f, 0.3f, 0.8f) : new Color(1, 1, 1, Mathf.Clamp01(it.defAlpha * it.alpha)); continue; }
+            it.img.color = it == selected ? new Color(1f, 0.85f, 0.3f, 0.8f) : it.button.baseColor;
+        }
+        if (stickItem != null) stickHome = stickItem.rt.anchoredPosition;
+    }
+
     void ApplyQuality()
     {
         var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
@@ -447,6 +647,7 @@ public class HoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler,
 
     public void OnPointerDown(PointerEventData e)
     {
+        if (Hud.Editing) return;
         pointer = e.pointerId;
         pressed = true;
         image.color = new Color(baseColor.r, baseColor.g, baseColor.b, Mathf.Min(1f, baseColor.a + 0.3f));
@@ -461,7 +662,33 @@ public class HoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler,
 
     public void OnDrag(PointerEventData e)
     {
+        if (Hud.Editing) return;
         if (e.pointerId == pointer) onDrag?.Invoke(e.delta);
+    }
+}
+
+/// One control in the layout editor (a button or the stick): drag to move it, tap to pick it.
+public class LayoutItem : MonoBehaviour, IPointerDownHandler, IDragHandler
+{
+    public Hud hud;
+    public string key;
+    public RectTransform rt;
+    public Image img;
+    public Text label;
+    public HoldButton button;
+    public Vector2 defPos;
+    public float defSize, defAlpha, size, alpha = 1f;
+
+    public void OnPointerDown(PointerEventData e)
+    {
+        if (Hud.Editing) hud.Select(this);
+    }
+
+    public void OnDrag(PointerEventData e)
+    {
+        if (!Hud.Editing) return;
+        hud.Select(this);
+        rt.anchoredPosition += e.delta * (1080f / Screen.height);
     }
 }
 

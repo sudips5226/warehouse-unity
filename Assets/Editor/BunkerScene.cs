@@ -241,6 +241,7 @@ public static class BunkerScene
         fx.sparkMat = M("spark");
         fx.bloodMat = M("blood");
         fx.smokeMat = M("dust");
+        fx.holeMat = M("bullet_hole");
         fx.grenadeMat = M("grenade");
         AudioClip A(string n) => AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Art/Sounds/" + n + ".wav");
         fx.rifle = new[] { A("rifle_0"), A("rifle_1"), A("rifle_2") };

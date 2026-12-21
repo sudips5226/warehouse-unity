@@ -60,18 +60,29 @@ public class Soldier : MonoBehaviour
     {
         public string name;
         public float interval, damage, hipSpread, aimSpread, reload, falloff;
+        public float climb, drift;     // recoil per shot (degrees): up, and right (times the gun's fixed side pattern)
         public int mag, pellets;
     }
     public static GunStats Stats(Gun g)
     {
         switch (g)
         {
-            case Gun.Smg: return new GunStats { name = "SMG", interval = 0.066f, damage = 15f, hipSpread = 1.9f, aimSpread = 0.6f, reload = 1.9f, falloff = 22f, mag = 35, pellets = 1 };
-            case Gun.Marksman: return new GunStats { name = "MARKSMAN", interval = 0.32f, damage = 46f, hipSpread = 2.2f, aimSpread = 0.08f, reload = 2.6f, falloff = 80f, mag = 12, pellets = 1 };
-            case Gun.Shotgun: return new GunStats { name = "SHOTGUN", interval = 0.85f, damage = 13f, hipSpread = 3.6f, aimSpread = 3.0f, reload = 3.0f, falloff = 10f, mag = 6, pellets = 9 };
-            default: return new GunStats { name = "RIFLE", interval = 0.09f, damage = 20f, hipSpread = 1.4f, aimSpread = 0.25f, reload = 2.2f, falloff = 45f, mag = 30, pellets = 1 };
+            case Gun.Smg: return new GunStats { name = "SMG", interval = 0.066f, damage = 15f, hipSpread = 1.9f, aimSpread = 0.6f, reload = 1.9f, falloff = 22f, mag = 35, pellets = 1, climb = 0.38f, drift = 0.14f };
+            case Gun.Marksman: return new GunStats { name = "MARKSMAN", interval = 0.32f, damage = 46f, hipSpread = 2.2f, aimSpread = 0.08f, reload = 2.6f, falloff = 80f, mag = 12, pellets = 1, climb = 2.4f, drift = 0.35f };
+            case Gun.Shotgun: return new GunStats { name = "SHOTGUN", interval = 0.85f, damage = 13f, hipSpread = 3.6f, aimSpread = 3.0f, reload = 3.0f, falloff = 10f, mag = 6, pellets = 9, climb = 3.2f, drift = 0.4f };
+            default: return new GunStats { name = "RIFLE", interval = 0.09f, damage = 20f, hipSpread = 1.4f, aimSpread = 0.25f, reload = 2.2f, falloff = 45f, mag = 30, pellets = 1, climb = 0.55f, drift = 0.16f };
         }
     }
+    /// The side kick of shots 1, 2, 3... of a spray (times the gun's drift): mostly right, the same every time,
+    /// so a player can learn to pull against it, PUBG style.
+    static readonly float[] SidePattern = { 0.2f, 0.6f, 1.0f, 0.8f, 0.3f, -0.3f, 0.4f, 0.9f, 1.2f, 0.6f, -0.2f, 0.3f, 0.8f, 1.0f, 0.2f, -0.4f };
+    int burstShot;                 // shots in this spray
+    Vector2 recoilPending;         // degrees (up, right) the player's view still has to climb
+    Vector2 botKick;               // bots: how far their shots have climbed off their aim (eases back when they stop)
+    /// The player: how far the view climbs from the shots since the last call (degrees up, degrees right).
+    public Vector2 TakeRecoil() { var r = recoilPending; recoilPending = Vector2.zero; return r; }
+    public int ShotsFired { get; private set; }
+
     public Gun gunKind = Gun.Rifle;
     public GunStats G => Stats(gunKind);
     public int Mag => G.mag;
@@ -98,6 +109,7 @@ public class Soldier : MonoBehaviour
     float vy;
     Vector3 velocity;            // world, horizontal
     float bodyYaw;
+    float bodyAimYaw, bodyAimPitch;   // where the head and rifle point: they follow the aim a moment behind (weight)
     float lastShot = -10f, combatUntil;
     float reloadLeft, throwLeft, proneSwitch;
     float respawnAt;
@@ -142,7 +154,7 @@ public class Soldier : MonoBehaviour
         cc = GetComponent<CharacterController>();
         spawnPos = transform.position;
         spawnYaw = transform.eulerAngles.y;
-        bodyYaw = aimYaw = spawnYaw;
+        bodyYaw = aimYaw = bodyAimYaw = spawnYaw;
         rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
         rUpperArm = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
         head = anim.GetBoneTransform(HumanBodyBones.Head);
@@ -202,14 +214,15 @@ public class Soldier : MonoBehaviour
         if (Time.time < proneSwitch) wish = Vector3.zero;                 // getting down or up
 
         Vector3 target = wish * top * Mathf.Clamp01(stick * 1.6f);
-        float accel = cc.isGrounded ? 14f : 3f;
+        // weight: about half a second to get up to a run, a little less to stop
+        float accel = !cc.isGrounded ? 3f : target.sqrMagnitude > velocity.sqrMagnitude ? 9f : 12f;
         velocity = Vector3.MoveTowards(velocity, target, accel * dt);
 
         // facing: in a fight the body faces the aim; otherwise it turns to run the way it's going
         float wantYaw = bodyYaw;
         if (InCombat || Prone || wantAim) wantYaw = aimYaw;
         else if (velocity.sqrMagnitude > 0.3f) wantYaw = Mathf.Atan2(velocity.x, velocity.z) * Mathf.Rad2Deg;
-        float turnRate = Prone ? 90f : 720f;
+        float turnRate = Prone ? 90f : 540f;
         bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, wantYaw, turnRate * dt);
         transform.rotation = Quaternion.Euler(0, bodyYaw, 0);
 
@@ -240,6 +253,11 @@ public class Soldier : MonoBehaviour
             else Reload();
         }
         kick = Mathf.MoveTowards(kick, 0f, dt * 3f);
+        if (Time.time - lastShot > 0.15f) botKick = Vector2.MoveTowards(botKick, Vector2.zero, dt * 12f);
+        // the head and rifle swing after the aim, a fraction of a second behind
+        float follow = 1f - Mathf.Exp(-16f * dt);
+        bodyAimYaw = Mathf.LerpAngle(bodyAimYaw, aimYaw, follow);
+        bodyAimPitch = Mathf.Lerp(bodyAimPitch, aimPitch, follow);
         flinch = Mathf.MoveTowards(flinch, 0f, dt * 1.8f);
 
         // hands: both on the rifle except while reloading or throwing
@@ -349,7 +367,10 @@ public class Soldier : MonoBehaviour
 
     void Shoot()
     {
+        var gs = G;
+        if (Time.time - lastShot > gs.interval * 2.5f + 0.2f) burstShot = 0;   // a new spray starts the pattern again
         lastShot = Time.time;
+        ShotsFired++;
         combatUntil = Time.time + 1.2f;
         ammo--;
         var g = G;
@@ -357,6 +378,16 @@ public class Soldier : MonoBehaviour
         Vector3 from = muzzle.position;
         Vector3 to = hasAimPoint ? aimPoint : from + gun.forward * 100f;
         Vector3 aimDir = (to - from).normalized;
+        // recoil: bots' shots climb off their aim (they only partly pull it back); the player's view climbs instead
+        if (!isPlayer && botKick.sqrMagnitude > 1e-4f)
+            aimDir = Quaternion.LookRotation(aimDir) * Quaternion.Euler(-botKick.x * 0.6f, botKick.y * 0.6f, 0) * Vector3.forward;
+        float stance = wantAim ? 0.8f : 1f;
+        if (Crouched) stance *= 0.8f;
+        if (Prone) stance *= 0.55f;
+        Vector2 step = new Vector2(gs.climb * (burstShot < 8 ? 1f : 0.75f), gs.drift * SidePattern[burstShot % SidePattern.Length]) * stance;
+        burstShot++;
+        recoilPending += step;
+        botKick += step;
         float spread = (wantAim ? g.aimSpread : g.hipSpread) + velocity.magnitude * 0.35f;
         if (Crouched || Prone) spread *= 0.7f;
         spread *= 1f + 0.11f * flinch;                 // a hit shakes your aim: about 10% less accurate for a moment
@@ -380,7 +411,7 @@ public class Soldier : MonoBehaviour
                     other.TakeHit(dmg, this, headshot);
                     Fx.I.Blood(hit.point, hit.normal);
                 }
-                else Fx.I.Impact(hit.point, hit.normal);
+                else Fx.I.Impact(hit);
             }
             if (p == 0) end = hitEnd;
         }
@@ -459,6 +490,11 @@ public class Soldier : MonoBehaviour
         anim.SetInteger(DeathIndexP, index);
         anim.SetBool(DeadP, true);
         cc.enabled = false;
+        // the body goes limp and falls, pushed the way the last hit came from
+        Vector3 push = (transform.position - lastHitFrom);
+        push.y = 0f;
+        push = (push.sqrMagnitude > 0.01f ? push.normalized : -transform.forward) * 3.5f + Vector3.up * 0.6f;
+        if (!Ragdoll.GoLimp(this, push)) { /* no humanoid bones: the death animation plays instead */ }
         respawnAt = Time.time + 5f;
         Game.I.OnKill(killer, this, headshot);
     }
@@ -473,10 +509,13 @@ public class Soldier : MonoBehaviour
         Prone = Crouched = false;
         velocity = Vector3.zero;
         transform.SetPositionAndRotation(spawnPos, Quaternion.Euler(0, spawnYaw, 0));
-        bodyYaw = aimYaw = spawnYaw;
-        aimPitch = 0;
+        bodyYaw = aimYaw = bodyAimYaw = spawnYaw;
+        aimPitch = bodyAimPitch = 0;
+        burstShot = 0; botKick = recoilPending = Vector2.zero;
         ResizeCapsule();
         cc.enabled = true;
+        Ragdoll.Remove(this);
+        anim.enabled = true;
         anim.SetBool(DeadP, false);
         anim.Rebind();
         anim.Update(0f);
@@ -486,7 +525,7 @@ public class Soldier : MonoBehaviour
 
     Vector3 AimDirLocal()
     {
-        return Quaternion.Euler(-Mathf.Clamp(aimPitch, -60f, 60f), Mathf.DeltaAngle(bodyYaw, aimYaw), 0) * Vector3.forward;
+        return Quaternion.Euler(-Mathf.Clamp(bodyAimPitch, -60f, 60f), Mathf.DeltaAngle(bodyYaw, bodyAimYaw), 0) * Vector3.forward;
     }
 
     /// Called from the Animator's IK pass (SoldierIK sits next to the Animator).
@@ -690,7 +729,8 @@ public class Soldier : MonoBehaviour
         lowered = lowRifle;
         freeLook = lowRifle > 0.5f && !crouch && !prone ? 1f : 0f;
         aimPitch = pitch;
-        aimYaw = bodyYaw = transform.eulerAngles.y;
+        aimYaw = bodyYaw = bodyAimYaw = transform.eulerAngles.y;
+        bodyAimPitch = pitch;
         ikWeight = trigger == null ? 1f : 0f;
         anim.Rebind();
         anim.SetBool(CrouchP, crouch);
@@ -712,6 +752,20 @@ public class Soldier : MonoBehaviour
     }
 #endif
 
+    Renderer[] gunRenderers;
+    bool hidden;
+
+    /// Stop drawing this soldier (and its rifle) or draw it again: enemies your soldier can't see, or
+    /// yourself in first person.
+    public void SetDrawn(bool on)
+    {
+        if (hidden == !on) return;
+        hidden = !on;
+        if (gunRenderers == null) gunRenderers = gun != null ? gun.GetComponentsInChildren<Renderer>(true) : new Renderer[0];
+        foreach (var r in bodyRenderers) if (r != null) r.forceRenderingOff = hidden;
+        foreach (var r in gunRenderers) if (r != null) r.forceRenderingOff = hidden;
+    }
+
     public void SetTeamLook(Color tint)
     {
         foreach (var r in bodyRenderers)
@@ -721,5 +775,128 @@ public class Soldier : MonoBehaviour
             mpb.SetColor("_BaseColor", tint);
             r.SetPropertyBlock(mpb);
         }
+    }
+}
+
+/// Ragdoll deaths: the animation stops and the body's bones become physics parts joined at the hips, chest,
+/// head, shoulders, elbows, hips and knees, so a dead soldier slumps and falls the way the hit pushed them.
+/// Built when the soldier dies (so live soldiers have no extra colliders) and taken away if they come back.
+public static class Ragdoll
+{
+    struct Part { public HumanBodyBones bone, parent, end; public float mass, radius; public int shape; }   // shape 0 capsule, 1 sphere
+
+    static readonly Part[] Parts =
+    {
+        new Part { bone = HumanBodyBones.Hips, parent = HumanBodyBones.LastBone, end = HumanBodyBones.Spine, mass = 12f, radius = 0.15f, shape = 1 },
+        new Part { bone = HumanBodyBones.Chest, parent = HumanBodyBones.Hips, end = HumanBodyBones.Neck, mass = 12f, radius = 0.16f, shape = 0 },
+        new Part { bone = HumanBodyBones.Head, parent = HumanBodyBones.Chest, end = HumanBodyBones.LastBone, mass = 5f, radius = 0.12f, shape = 1 },
+        new Part { bone = HumanBodyBones.LeftUpperArm, parent = HumanBodyBones.Chest, end = HumanBodyBones.LeftLowerArm, mass = 2.5f, radius = 0.06f },
+        new Part { bone = HumanBodyBones.LeftLowerArm, parent = HumanBodyBones.LeftUpperArm, end = HumanBodyBones.LeftHand, mass = 2f, radius = 0.05f },
+        new Part { bone = HumanBodyBones.RightUpperArm, parent = HumanBodyBones.Chest, end = HumanBodyBones.RightLowerArm, mass = 2.5f, radius = 0.06f },
+        new Part { bone = HumanBodyBones.RightLowerArm, parent = HumanBodyBones.RightUpperArm, end = HumanBodyBones.RightHand, mass = 2f, radius = 0.05f },
+        new Part { bone = HumanBodyBones.LeftUpperLeg, parent = HumanBodyBones.Hips, end = HumanBodyBones.LeftLowerLeg, mass = 7f, radius = 0.09f },
+        new Part { bone = HumanBodyBones.LeftLowerLeg, parent = HumanBodyBones.LeftUpperLeg, end = HumanBodyBones.LeftFoot, mass = 4f, radius = 0.07f },
+        new Part { bone = HumanBodyBones.RightUpperLeg, parent = HumanBodyBones.Hips, end = HumanBodyBones.RightLowerLeg, mass = 7f, radius = 0.09f },
+        new Part { bone = HumanBodyBones.RightLowerLeg, parent = HumanBodyBones.RightUpperLeg, end = HumanBodyBones.RightFoot, mass = 4f, radius = 0.07f },
+    };
+
+    static readonly System.Collections.Generic.Dictionary<Soldier, System.Collections.Generic.List<Component>> built =
+        new System.Collections.Generic.Dictionary<Soldier, System.Collections.Generic.List<Component>>();
+
+    static Transform Bone(Animator a, HumanBodyBones b)
+    {
+        if (b == HumanBodyBones.LastBone) return null;
+        var t = a.GetBoneTransform(b);
+        if (t == null && b == HumanBodyBones.Chest) t = a.GetBoneTransform(HumanBodyBones.Spine);
+        if (t == null && b == HumanBodyBones.Neck) t = a.GetBoneTransform(HumanBodyBones.Head);
+        return t;
+    }
+
+    public static bool GoLimp(Soldier s, Vector3 push)
+    {
+        var a = s.anim;
+        if (a == null || !a.isHuman || Bone(a, HumanBodyBones.Hips) == null) return false;
+        Remove(s);
+        var made = new System.Collections.Generic.List<Component>();
+        var bodies = new System.Collections.Generic.Dictionary<HumanBodyBones, Rigidbody>();
+        var cols = new System.Collections.Generic.List<Collider>();
+        Vector3 vel = s.Velocity;
+        foreach (var p in Parts)
+        {
+            var t = Bone(a, p.bone);
+            if (t == null || t.GetComponent<Rigidbody>() != null) continue;
+            float scale = Mathf.Max(1e-4f, t.lossyScale.x);
+            var rb = t.gameObject.AddComponent<Rigidbody>();
+            rb.mass = p.mass;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.linearDamping = 0.1f;
+            rb.angularDamping = 0.6f;
+            rb.linearVelocity = vel;
+            rb.solverIterations = 12;
+            bodies[p.bone] = rb;
+            Collider c;
+            var end = Bone(a, p.end);
+            if (p.shape == 1 || end == null)
+            {
+                var sc = t.gameObject.AddComponent<SphereCollider>();
+                sc.radius = p.radius / scale;
+                Vector3 centreW = p.bone == HumanBodyBones.Head ? t.position + Vector3.up * 0.08f : t.position;
+                sc.center = t.InverseTransformPoint(centreW);
+                c = sc;
+            }
+            else
+            {
+                var cap = t.gameObject.AddComponent<CapsuleCollider>();
+                Vector3 local = t.InverseTransformPoint(end.position);
+                Vector3 abs = new Vector3(Mathf.Abs(local.x), Mathf.Abs(local.y), Mathf.Abs(local.z));
+                cap.direction = abs.x > abs.y && abs.x > abs.z ? 0 : abs.y > abs.z ? 1 : 2;
+                cap.center = local * 0.5f;
+                cap.radius = p.radius / scale;
+                cap.height = local.magnitude + 2f * cap.radius;
+                c = cap;
+            }
+            cols.Add(c);
+            made.Add(c);
+            made.Add(rb);
+        }
+        // joints, from each part to its parent part
+        foreach (var p in Parts)
+        {
+            if (p.parent == HumanBodyBones.LastBone || !bodies.TryGetValue(p.bone, out var rb) || !bodies.TryGetValue(p.parent, out var parentRb)) continue;
+            var j = rb.gameObject.AddComponent<CharacterJoint>();
+            j.connectedBody = parentRb;
+            bool hinge = p.bone == HumanBodyBones.LeftLowerArm || p.bone == HumanBodyBones.RightLowerArm || p.bone == HumanBodyBones.LeftLowerLeg || p.bone == HumanBodyBones.RightLowerLeg;
+            j.lowTwistLimit = new SoftJointLimit { limit = hinge ? -10f : -25f };
+            j.highTwistLimit = new SoftJointLimit { limit = hinge ? 10f : 25f };
+            j.swing1Limit = new SoftJointLimit { limit = hinge ? 80f : 40f };
+            j.swing2Limit = new SoftJointLimit { limit = p.bone == HumanBodyBones.Head ? 30f : hinge ? 5f : 35f };
+            j.enableProjection = true;
+            made.Insert(0, j);    // joints go first when taking the ragdoll apart
+        }
+        // the parts don't push each other, and the living walk through bodies instead of tripping on them
+        for (int i = 0; i < cols.Count; i++)
+            for (int k = i + 1; k < cols.Count; k++) Physics.IgnoreCollision(cols[i], cols[k]);
+        if (Game.I != null)
+            foreach (var other in Game.I.soldiers)
+            {
+                if (other == null || other == s) continue;
+                var cc = other.GetComponent<CharacterController>();
+                if (cc == null) continue;
+                foreach (var c in cols) Physics.IgnoreCollision(c, cc);
+            }
+        foreach (var r in s.bodyRenderers) if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = true;
+        a.enabled = false;
+        if (bodies.TryGetValue(HumanBodyBones.Chest, out var chest)) chest.AddForce(push * 6f, ForceMode.Impulse);
+        else if (bodies.TryGetValue(HumanBodyBones.Hips, out var hips)) hips.AddForce(push * 6f, ForceMode.Impulse);
+        built[s] = made;
+        return true;
+    }
+
+    /// Takes the physics parts off again (the soldier comes back to life).
+    public static void Remove(Soldier s)
+    {
+        if (!built.TryGetValue(s, out var made)) return;
+        foreach (var c in made) if (c != null) Object.DestroyImmediate(c);
+        built.Remove(s);
     }
 }

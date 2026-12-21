@@ -7,7 +7,7 @@ public class Fx : MonoBehaviour
 {
     public static Fx I;
 
-    public Material flashMat, tracerMat, sparkMat, bloodMat, smokeMat, grenadeMat;
+    public Material flashMat, tracerMat, sparkMat, bloodMat, smokeMat, grenadeMat, holeMat;
     public AudioClip[] rifle;
     public AudioClip[] steps;
     public AudioClip hit, hurt, kill, headshot, magOut, magIn, empty, land, pin, bounce, explosion;
@@ -106,6 +106,51 @@ public class Fx : MonoBehaviour
     {
         Burst(sparks, at + normal * 0.02f, normal, 8);
         Burst(smoke, at + normal * 0.05f, normal, 2);
+    }
+
+    /// A bullet hitting the bunker: sparks off metal (doors, barrels, rails, lockers), a puff of dust off
+    /// concrete, and a bullet hole that stays (the oldest go once there are many).
+    public void Impact(RaycastHit hit)
+    {
+        string n = hit.collider.name;
+        bool metal = n.Contains("door") || n.Contains("barrel") || n.Contains("rail") || n.Contains("locker") || n.Contains("case") || n.Contains("steel");
+        if (metal)
+        {
+            Burst(sparks, hit.point + hit.normal * 0.02f, hit.normal, 12);
+            Burst(smoke, hit.point + hit.normal * 0.05f, hit.normal, 1);
+        }
+        else
+        {
+            Burst(sparks, hit.point + hit.normal * 0.02f, hit.normal, 2);
+            Burst(smoke, hit.point + hit.normal * 0.05f, hit.normal, 5);
+        }
+        Hole(hit);
+    }
+
+    const int MaxHoles = 80;
+    readonly Queue<Transform> holes = new Queue<Transform>();
+
+    void Hole(RaycastHit hit)
+    {
+        if (holeMat == null || hit.collider.GetComponentInParent<Soldier>() != null) return;
+        Transform h;
+        if (holes.Count >= MaxHoles) h = holes.Dequeue();
+        else
+        {
+            var go = new GameObject("Bullet hole");
+            go.AddComponent<MeshFilter>().sharedMesh = quad;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = holeMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            h = go.transform;
+        }
+        h.SetParent(hit.collider.transform.lossyScale == Vector3.one ? hit.collider.transform : transform, true);
+        h.SetPositionAndRotation(hit.point + hit.normal * 0.006f, Quaternion.LookRotation(-hit.normal) * Quaternion.Euler(0, 0, Random.Range(0f, 360f)));
+        h.localScale = Vector3.one;
+        float size = Random.Range(0.07f, 0.11f);
+        h.localScale = new Vector3(size / Mathf.Max(1e-4f, h.lossyScale.x), size / Mathf.Max(1e-4f, h.lossyScale.y), 1f);
+        holes.Enqueue(h);
     }
 
     public void Blood(Vector3 at, Vector3 normal) => Burst(blood, at, normal, 10);

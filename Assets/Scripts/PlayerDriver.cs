@@ -16,6 +16,10 @@ public class PlayerDriver : MonoBehaviour
     float lastStep;
     bool stepLeft;
     int keyPeek;
+    int shotsSeen;                 // the soldier's shot count last frame (a new shot kicks the camera)
+    float shotShake;               // 1 just after a shot, gone a tenth of a second later
+    float firstPerson;             // 0 over the shoulder, 1 looking down the sights (bunker: while aiming)
+    readonly System.Collections.Generic.Dictionary<Soldier, float> seenAt = new System.Collections.Generic.Dictionary<Soldier, float>();
 
     const float LookSens = 0.16f;          // degrees per screen point dragged
     // PUBG-style framing (from your BGMI screenshot): close behind, a little to the right and above the head,
@@ -44,6 +48,13 @@ public class PlayerDriver : MonoBehaviour
         float sens = me.wantAim ? LookSens * 0.55f : LookSens;
         yaw += look.x * sens;
         pitch = Mathf.Clamp(pitch + look.y * sens, -70f, 75f);
+        // recoil: each shot lifts your aim and pulls it a little right in the gun's own fixed pattern;
+        // drag down (and a little left) while you fire to hold it on target
+        Vector2 recoil = me.TakeRecoil();
+        pitch = Mathf.Clamp(pitch + recoil.x, -70f, 75f);
+        yaw += recoil.y;
+        if (me.ShotsFired != shotsSeen) { shotsSeen = me.ShotsFired; shotShake = 1f; }
+        shotShake = Mathf.MoveTowards(shotShake, 0f, Time.deltaTime * 10f);
 
         // ---- move ----
         Vector2 stick = hud.Stick;
@@ -90,7 +101,7 @@ public class PlayerDriver : MonoBehaviour
     void LateUpdate()
     {
         if (cam == null) return;
-        if (me.Dead && Bunker.BunkerMatch.I != null) { Spectate(); return; }
+        if (me.Dead && Bunker.BunkerMatch.I != null) { me.SetDrawn(true); firstPerson = 0f; HideUnseenEnemies(); Spectate(); return; }
         // the camera sits behind your right shoulder; closer and tighter when aiming
         float eye = me.Dead ? 1.0f : me.EyeHeight;
         Vector3 pivot = transform.position + Vector3.up * (eye + (me.wantAim ? 0.12f : T.cameraAboveHead));
@@ -109,7 +120,10 @@ public class PlayerDriver : MonoBehaviour
         float shoulder = me.wantAim ? T.aimRight : T.cameraRight;
         // a hit jolts the view a little (the aim itself is about 10% shakier for a moment)
         float jolt = me.Flinch * me.Flinch;
-        Quaternion rot = Quaternion.Euler(-pitch + jolt * 1.6f * Mathf.Sin(Time.time * 47f), yaw + jolt * 1.2f * Mathf.Sin(Time.time * 31f), 0);
+        // each shot gives the view a short kick and shake (heavier guns kick more)
+        float kickDeg = shotShake * shotShake * Mathf.Min(2.2f, 0.5f + me.G.climb * 0.6f);
+        Quaternion rot = Quaternion.Euler(-pitch + jolt * 1.6f * Mathf.Sin(Time.time * 47f) - kickDeg * 0.6f,
+                                          yaw + jolt * 1.2f * Mathf.Sin(Time.time * 31f) + kickDeg * 0.25f * Mathf.Sin(Time.time * 83f), kickDeg * 0.3f * Mathf.Sin(Time.time * 61f));
         // practice ground: look at your soldier from the side or the front to check the moves
         int view = hud.View;
         if (view != 0)
@@ -128,9 +142,20 @@ public class PlayerDriver : MonoBehaviour
             && hit.collider.GetComponentInParent<Soldier>() == null)
             dist = Mathf.Max(0.3f, hit.distance - 0.05f);
         camDist = dist < camDist ? dist : Mathf.Lerp(camDist, dist, 1f - Mathf.Exp(-6f * Time.deltaTime));
-        cam.transform.SetPositionAndRotation(pivotSmooth + side + back * camDist, rot);
+        Vector3 camPos = pivotSmooth + side + back * (camDist + shotShake * shotShake * 0.05f);
+        // bunker: aiming looks down the sights in first person (your own body and rifle aren't drawn then)
+        bool fpWanted = Bunker.BunkerMatch.I != null && me.wantAim && view == 0 && !me.Dead;
+        firstPerson = Mathf.MoveTowards(firstPerson, fpWanted ? 1f : 0f, Time.deltaTime * 7f);
+        if (firstPerson > 0f)
+        {
+            Vector3 eyePos = pivot - Vector3.up * 0.1f + rot * Vector3.forward * 0.1f;
+            camPos = Vector3.Lerp(camPos, eyePos, Mathf.SmoothStep(0f, 1f, firstPerson));
+        }
+        me.SetDrawn(firstPerson < 0.5f);
+        cam.transform.SetPositionAndRotation(camPos, rot);
         fov = Mathf.Lerp(fov, me.wantAim ? T.aimFieldOfView : T.fieldOfView, 1f - Mathf.Exp(-12f * Time.deltaTime));
-        cam.fieldOfView = fov;
+        cam.fieldOfView = fov + shotShake * 0.8f;
+        HideUnseenEnemies();
 
         if (view != 0)
         {
@@ -141,10 +166,47 @@ public class PlayerDriver : MonoBehaviour
         }
         // what the crosshair points at, so bullets go where you look (not where the rifle happens to point)
         Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f));
-        ray.origin += ray.direction * (camDist + 0.4f);
+        ray.origin += ray.direction * Mathf.Lerp(camDist + 0.4f, 0.25f, firstPerson);
         me.aimPoint = Physics.Raycast(ray, out var aimHit, 200f, ~0, QueryTriggerInteraction.Ignore) && aimHit.collider.GetComponentInParent<Soldier>() != me
             ? aimHit.point : ray.origin + ray.direction * 200f;
         me.hasAimPoint = true;
+    }
+
+    /// Bunker, the peeking fix: an enemy is drawn only while your soldier's own eyes could see them, so the
+    /// camera over your shoulder can't show someone round a corner that your soldier couldn't. Teammates and
+    /// the dead are always drawn, and everyone is drawn once you're dead.
+    void HideUnseenEnemies()
+    {
+        var match = Bunker.BunkerMatch.I;
+        if (match == null || Game.I == null) return;
+        Vector3 eye = me.Eye;
+        foreach (var s in Game.I.soldiers)
+        {
+            if (s == null || s == me) continue;
+            if (me.Dead || s.Dead || s.team == me.team) { s.SetDrawn(true); continue; }
+            if (CanSee(eye, s)) seenAt[s] = Time.time;
+            // keep them drawn a moment after they slip out of sight, so they don't flicker at an edge
+            s.SetDrawn(seenAt.TryGetValue(s, out float t) && Time.time - t < 0.2f);
+        }
+    }
+
+    bool CanSee(Vector3 eye, Soldier s)
+    {
+        Vector3 at = s.transform.position;
+        if ((at - transform.position).sqrMagnitude < 2.5f * 2.5f) return true;
+        Vector3 right = s.transform.right * 0.28f;
+        float top = s.EyeHeight;
+        Vector3[] points =
+        {
+            at + Vector3.up * (top + 0.1f), at + Vector3.up * (top * 0.75f), at + Vector3.up * (top * 0.75f) + right,
+            at + Vector3.up * (top * 0.75f) - right, at + Vector3.up * 0.3f,
+        };
+        foreach (var p in points)
+        {
+            if (!Physics.Linecast(eye, p, out var hit, ~0, QueryTriggerInteraction.Ignore)) return true;
+            if (hit.collider.GetComponentInParent<Soldier>() == s) return true;
+        }
+        return false;
     }
 
     /// Bunker: after you die, the camera follows a squadmate (or whoever is left).
