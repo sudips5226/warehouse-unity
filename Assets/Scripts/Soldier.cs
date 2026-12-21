@@ -177,6 +177,12 @@ public class Soldier : MonoBehaviour
     Transform hips;
 
     public bool InCombat => Time.time < combatUntil;
+    /// Keep fighting (body on the aim, 8-way moves) for at least this long, as a shot would; the movement lab uses it.
+    public void StayInFight(float seconds) => combatUntil = Mathf.Max(combatUntil, Time.time + seconds);
+    /// The Animator posed the bones this frame (it skips that for soldiers off screen): only then may the
+    /// script bend them further, or the bends would pile up frame after frame.
+    bool Posed => anim.cullingMode == AnimatorCullingMode.AlwaysAnimate ||
+                  (bodyRenderers != null && bodyRenderers.Length > 0 && bodyRenderers[0] != null && bodyRenderers[0].isVisible);
     public Vector3 Eye => transform.position + Vector3.up * EyeHeight + transform.right * (lean * T.peekShift);
     public float Lean => lean;
     public float EyeHeight => Prone ? 0.45f : Crouched ? 1.15f : 1.6f;
@@ -759,7 +765,7 @@ public class Soldier : MonoBehaviour
     {
         if (hips == null || Dead || (Mathf.Abs(bank) < 0.05f && Mathf.Abs(tiltFwd) < 0.05f)) return;
         // off screen the Animator stops posing the bones (CullUpdateTransforms), so the tilt would pile up
-        if (bodyRenderers != null && bodyRenderers.Length > 0 && bodyRenderers[0] != null && !bodyRenderers[0].isVisible) return;
+        if (!Posed) return;
         Transform carrier = chestTop != null ? chestTop : hips;
         Matrix4x4 before = carrier.localToWorldMatrix;
         Quaternion r = Quaternion.AngleAxis(-bank, transform.forward) * Quaternion.AngleAxis(tiltFwd, transform.right);

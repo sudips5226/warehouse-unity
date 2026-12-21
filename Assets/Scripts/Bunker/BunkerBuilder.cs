@@ -319,6 +319,17 @@ namespace Bunker
 
         // ------------------------------------------------------------------ stairs
 
+        /// One bunker stair on its own (the movement lab walks a soldier up and down it).
+        public static void LabStair(BunkerKit k, Transform parent, Stair s)
+        {
+            kit = k;
+            mk = new MeshKit();
+            solids = new GameObject("Collision").transform;
+            solids.SetParent(parent, false);
+            StairUp(s);
+            mk.Flush(parent, "stair");
+        }
+
         static void StairUp(Stair s)
         {
             int steps = 18;

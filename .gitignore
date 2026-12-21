@@ -25,3 +25,5 @@
 # MoCap Online moves (trial or bought): licensed files, never kept in this public repo
 /Assets/Art/AnimsMCO/
 /Assets/Art/AnimsMCO.meta
+# the movement lab's numbers and pictures (Trial > 4, MovementLab.RunBatch)
+/MovementLab/
