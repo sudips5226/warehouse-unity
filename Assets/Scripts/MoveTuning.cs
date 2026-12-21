@@ -65,6 +65,8 @@ public class MoveTuning : ScriptableObject
     [Range(0, 0.4f)] public float settleStep = 0.12f;
     [Tooltip("In a fight, moving at an angle between the 8 moves: the legs play the nearest move and the hips turn the rest of the way (up to this, degrees) while the chest and rifle stay on the aim; 0 = blend two moves instead")]
     [Range(0, 45)] public float hipTurn = 30f;
+    [Tooltip("Turning on the spot: the fastest the turning steps may play compared with how they were recorded. 3 = they keep up with the body (feet stay put best); 1.12 = the move's own pace, but planted feet slide a little as the body turns ahead of them")]
+    [Range(1.12f, 3)] public float turnStepCap = 3f;
 
     [Header("Weight (PUBG is snappy)")]
     [Tooltip("Seconds from standing to a full run")]

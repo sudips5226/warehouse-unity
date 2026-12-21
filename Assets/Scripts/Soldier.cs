@@ -437,7 +437,9 @@ public class Soldier : MonoBehaviour
             bodyYaw = aimYaw - Mathf.Sign(off) * T.turnMax;
             dragged = true;
         }
-        turnPace = turnT < 0f ? 1f : (clipLen / turnDur) * (dragged ? 1.6f : 1f);
+        // the turning steps keep up with the body (quick turns play them fast); turnStepCap can hold them nearer the
+        // move's own pace (1.12), at the cost of planted feet sliding a little more as the body turns ahead of them
+        turnPace = turnT < 0f ? 1f : Mathf.Clamp((clipLen / turnDur) * (dragged ? 1.6f : 1f), PlayMin, T.turnStepCap);
     }
 
     void BeginTurn(float off, float clipLen)

@@ -92,6 +92,13 @@ public static class SoldierBuilder
         s.turnClipLength = TurnLength("turn 90 left", "turn 90 right");
         s.crouchTurnClipLength = TurnLength("crouching turn 90 left", "crouching turn 90 right");
         Debug.Log($"[Trial] turn on the spot: standing {s.turnClipLength:0.00}s, crouched {s.crouchTurnClipLength:0.00}s (0 = moves missing, the body just swings round)");
+        foreach (var n in new[] { "turn 90 left", "turn 90 right", "turn left", "turning right 45 degrees", "crouching turn 90 left", "crouching turn 90 right" })
+        {
+            var c = Clip(n);
+            // (the two 45 degree moves turn 0: their files hold no body turn, the hips stay still while the feet
+            // shuffle and come back to where they started, so they can't drive a turn; the 90s serve every turn)
+            if (c != null) Debug.Log($"[Trial] turn move '{n}': {c.length:0.00}s, turns the body {c.averageAngularSpeed * c.length * Mathf.Rad2Deg:0} degrees");
+        }
 
         var prefab = PrefabUtility.SaveAsPrefabAsset(root, Out + "Soldier.prefab");
         Object.DestroyImmediate(root);
