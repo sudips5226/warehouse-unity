@@ -84,6 +84,14 @@ public class SoldierLegs
 
         public float LowestSole => Mathf.Min(Mathf.Min(heel.y, heelBack.y), Mathf.Min(ball.y, toe.y));
 
+        /// Stride warping: the move's foot moved along the way the body goes, as if its distance ahead of (or
+        /// behind) the hips were w times as long; the foot keeps its shape and height.
+        public void Warp(Vector3 pivot, Vector3 dir, float w)
+        {
+            Vector3 off = dir * ((w - 1f) * Vector3.Dot(Flat(ankle - pivot), dir));
+            ankle += off; heel += off; heelBack += off; ball += off; toe += off;
+        }
+
         static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
         static float Yaw(Vector3 from, Vector3 to) => Mathf.Atan2(to.x - from.x, to.z - from.z) * Mathf.Rad2Deg;
 
@@ -211,7 +219,7 @@ public class SoldierLegs
             if (!haveGround || planted || dt <= 0f) { groundY = under; groundVel = 0f; haveGround = true; }
             else groundY = Mathf.SmoothDamp(groundY, gAhead, ref groundVel, gAhead > groundY ? 0.02f : 0.06f, Mathf.Infinity, dt);
             // swinging: as high over the real ground as the move has it over its own (only while on the ground)
-            float swing = Mathf.Max((groundY - animGround) * groundedW, clear + 0.005f);
+            float swing = Mathf.Max((groundY - ownGround) * groundedW, clear + 0.005f);
             float dy = Mathf.Lerp(swing, onGround, plant);
             target = at0 - footDir * riser + yq * (ankle - c) + Vector3.up * dy;
             targetRot = yq * rot;
@@ -225,6 +233,10 @@ public class SoldierLegs
     }
 
     readonly Transform root, hips;
+    readonly Animator anim;
+    // how low each move puts each foot (measured by the builder): the playing moves' own ground, blended as they blend
+    readonly Dictionary<AnimationClip, Vector2> moveGround = new Dictionary<AnimationClip, Vector2>();
+    readonly List<AnimatorClipInfo> clipsNow = new List<AnimatorClipInfo>(), clipsNext = new List<AnimatorClipInfo>();
     readonly Leg[] legs;
     readonly RaycastHit[] hits = new RaycastHit[12];
     // the move's own ground: the lowest the soles have come lately, over the soldier's feet line (crouched, the
@@ -239,19 +251,25 @@ public class SoldierLegs
     float pelvis, pelvisVel;
     float weight;                     // 0 = the legs as the move has them, 1 = planted
     float groundedW;                  // 0 in the air, 1 on the ground (eased)
+    float warp = 1f;                  // stride warping now (eased)
 
     public float Low => low;
     public float Pelvis => pelvis;
     public float Weight => weight;
+    public float Stride => warp;
     public bool Planted(int side) => legs != null && legs[side].planted;
     public float Slide(int side) => legs != null ? legs[side].slide : 0f;
 
     /// soles: for the left foot then the right, its heel, the back of its heel, its ball and its toe tip (heel points
     /// in the foot bone's space, the others in the toes bone's), as SoldierBuilder measures them on the body's mesh;
     /// missing, they are guessed from the rest pose.
-    public SoldierLegs(Transform soldier, Animator anim, Vector3[] soles)
+    public SoldierLegs(Transform soldier, Animator anim, Vector3[] soles, AnimationClip[] groundClips = null, Vector2[] groundLows = null)
     {
         root = soldier;
+        this.anim = anim;
+        if (groundClips != null && groundLows != null)
+            for (int i = 0; i < groundClips.Length && i < groundLows.Length; i++)
+                if (groundClips[i] != null) moveGround[groundClips[i]] = groundLows[i];
         hips = anim.GetBoneTransform(HumanBodyBones.Hips);
         var l = MakeLeg(anim, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, HumanBodyBones.LeftToes);
         var r = MakeLeg(anim, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, HumanBodyBones.RightToes);
@@ -300,8 +318,9 @@ public class SoldierLegs
     /// Reads the move's pose, works out where each foot goes and moves the hips up or down so the legs can reach.
     /// Returns how far the hips moved (m, up positive): the rifle has to go along.
     /// want: 0..1 how much to plant (0 = lying down, dead...); still: standing still and not turning on the spot;
-    /// posture: 0 standing, 1 crouched (the moves' own ground differs).
-    public float Prepare(float dt, float want, bool grounded, bool still, Vector3 velocity, int posture)
+    /// posture: 0 standing, 1 crouched (the moves' own ground differs); stride: how much longer than the move's own
+    /// the steps must be for the feet to keep up with the body (the move plays slower or faster than the ground needs).
+    public float Prepare(float dt, float want, bool grounded, bool still, Vector3 velocity, int posture, float stride = 1f)
     {
         if (legs == null) return 0f;
         weight = dt > 0f ? Mathf.MoveTowards(weight, want, dt / 0.15f) : want;
@@ -316,6 +335,14 @@ public class SoldierLegs
         foreach (var g in legs) g.Read();
         Vector3 rootPos = root.position;
         float baseY = rootPos.y;
+        Vector3 flatVel = new Vector3(velocity.x, 0f, velocity.z);
+        float speed = flatVel.magnitude;
+        Vector3 moveDir = speed > 0.2f ? flatVel / speed : Vector3.zero;
+        // stride warping: longer or shorter steps along the way the body goes, about the hips (eased in with the speed)
+        warp = dt > 0f ? Mathf.MoveTowards(warp, Mathf.Clamp(stride, 0.6f, 1.5f), dt * 2f) : Mathf.Clamp(stride, 0.6f, 1.5f);
+        float w = Mathf.Lerp(1f, warp, Mathf.InverseLerp(0.2f, 0.6f, speed));
+        if (moveDir != Vector3.zero && Mathf.Abs(w - 1f) > 1e-3f)
+            foreach (var g in legs) g.Warp(hips.position, moveDir, w);
 
         // the move's own ground: each foot's lowest sole point over the last 1.2 s on the ground (started afresh on
         // crouching or standing up; in the air the legs tuck up, which says nothing about the ground)
@@ -336,12 +363,15 @@ public class SoldierLegs
             foreach (var v in g.lowBuckets) g.low = Mathf.Min(g.low, v);
             g.low = Mathf.Clamp(g.low, -0.35f, 0.15f);
         }
+        // the moves playing now say exactly where their own ground is (the window above is for moves not measured)
+        if (MovesGround(out Vector2 known))
+        {
+            legs[0].low = Mathf.Clamp(known.x, -0.35f, 0.15f);
+            legs[1].low = Mathf.Clamp(known.y, -0.35f, 0.15f);
+        }
         low = Mathf.Min(legs[0].low, legs[1].low);
         float animGround = baseY + low;
 
-        Vector3 flatVel = new Vector3(velocity.x, 0f, velocity.z);
-        float speed = flatVel.magnitude;
-        Vector3 moveDir = speed > 0.2f ? flatVel / speed : Vector3.zero;
         bool canPlant = grounded && weight > 0.5f;
         foreach (var g in legs) g.Plan(dt, this, animGround, baseY + g.low, groundedW, canPlant, still, speed, moveDir, rootPos);
 
@@ -366,6 +396,44 @@ public class SoldierLegs
         else pelvis = wantPelvis;
         hips.position += Vector3.up * pelvis;
         return pelvis;
+    }
+
+    /// The playing moves' own ground for each foot, blended by how much each move shows; false if most of what
+    /// plays wasn't measured.
+    bool MovesGround(out Vector2 low)
+    {
+        low = Vector2.zero;
+        if (moveGround.Count == 0 || anim == null || !anim.isActiveAndEnabled) return false;
+        float wNow = 1f, wNext = 0f;
+        anim.GetCurrentAnimatorClipInfo(0, clipsNow);
+        clipsNext.Clear();
+        if (anim.IsInTransition(0))
+        {
+            anim.GetNextAnimatorClipInfo(0, clipsNext);
+            wNext = Mathf.Clamp01(anim.GetAnimatorTransitionInfo(0).normalizedTime);
+            wNow = 1f - wNext;
+        }
+        Vector2 sum = Vector2.zero;
+        float known = 0f;
+        Add(clipsNow, wNow);
+        Add(clipsNext, wNext);
+        if (known < 0.5f) return false;
+        low = sum / known;
+        return true;
+
+        void Add(List<AnimatorClipInfo> list, float share)
+        {
+            float total = 0f;
+            foreach (var c in list) total += c.weight;
+            if (total <= 1e-4f || share <= 0f) return;
+            foreach (var c in list)
+            {
+                if (c.clip == null || !moveGround.TryGetValue(c.clip, out var v)) continue;
+                float w = share * c.weight / total;
+                sum += v * w;
+                known += w;
+            }
+        }
     }
 
     /// The highest the hips may be moved (m, up positive) for this leg to still reach its foot.

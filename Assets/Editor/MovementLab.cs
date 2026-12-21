@@ -7,7 +7,7 @@ using UnityEngine;
 /// on a flat floor and on a bunker stair, and MovementLabRunner measures what the feet do and takes pictures.
 /// Headless (Unity must not have the project open):
 ///   Unity.exe -batchmode -projectPath . -executeMethod MovementLab.RunBatch -logFile Logs/lab.log
-///       [-labOut MovementLab/name] [-labCases walk,run] [-labRegenerate] [-labNoPictures]
+///       [-labOut MovementLab/name] [-labCases walk,run] [-labRegenerate] [-labNoPictures] [-labTune walkStride=1,runSpeed=4.2]
 /// In the Editor: Trial > 4. It plays the cases, stops by itself, and leaves the results in MovementLab/latest
 /// (report.txt, summary.csv, a picture strip per case, a CSV per case).
 public static class MovementLab
@@ -27,7 +27,7 @@ public static class MovementLab
     {
         try
         {
-            Prepare(Arg("-labOut") ?? "MovementLab/latest", Arg("-labCases") ?? "", !Has("-labNoPictures"), Has("-labRegenerate"), true);
+            Prepare(Arg("-labOut") ?? "MovementLab/latest", Arg("-labCases") ?? "", !Has("-labNoPictures"), Has("-labRegenerate"), true, Arg("-labTune") ?? "");
             Debug.Log("[Lab] entering play mode");
             EditorApplication.EnterPlaymode();
         }
@@ -38,7 +38,7 @@ public static class MovementLab
         }
     }
 
-    static void Prepare(string outDir, string only, bool pictures, bool regenerate, bool quit)
+    static void Prepare(string outDir, string only, bool pictures, bool regenerate, bool quit, string tune = "")
     {
         if (regenerate || AssetDatabase.LoadAssetAtPath<Soldier>("Assets/Generated/Soldier.prefab") == null)
             TrialBuild.Generate();
@@ -52,6 +52,7 @@ public static class MovementLab
         runner.only = only;
         runner.pictures = pictures;
         runner.quitWhenDone = quit;
+        runner.tune = tune;
         go.AddComponent<MovementLabRecorder>().runner = runner;
         EditorSceneManager.SaveScene(scene, ScenePath);
     }

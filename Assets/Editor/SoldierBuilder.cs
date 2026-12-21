@@ -46,6 +46,9 @@ public static class SoldierBuilder
         var soles = SoldierLegs.MeasureSoles(anim, body.GetComponentsInChildren<SkinnedMeshRenderer>(), root.transform.forward, soleLog);
         Debug.Log("[Trial] soles: " + (soles == null ? "not found (guessed from the rest pose)" : soleLog.ToString().Replace("\n", "; ")));
         var controller = BuildController();
+        // how low each move puts each foot on this body (the moves differ by a few cm, crouched ones by much more);
+        MoveGrounds(anim, controller, soles, root.transform, out var groundClips, out var groundLows);
+        foreach (var (x, lp, lr, ls) in saved) { x.localPosition = lp; x.localRotation = lr; x.localScale = ls; }
         anim.runtimeAnimatorController = controller;
         Debug.Log($"[Trial] soldier avatar: {(anim.avatar != null ? anim.avatar.name : "none")} human={anim.avatar != null && anim.avatar.isHuman} valid={anim.avatar != null && anim.avatar.isValid}");
 
@@ -84,6 +87,8 @@ public static class SoldierBuilder
         s.freeWalkClipSpeed = mcoWalk != null && mcoRun != null ? ground["mco walk"] : 0f;
         s.freeRunClipSpeed = mcoWalk != null && mcoRun != null ? ground["mco run"] : 0f;
         s.soles = soles;
+        s.groundClips = groundClips;
+        s.groundLows = groundLows;
         s.turnClipLength = TurnLength("turn 90 left", "turn 90 right");
         s.crouchTurnClipLength = TurnLength("crouching turn 90 left", "crouching turn 90 right");
         Debug.Log($"[Trial] turn on the spot: standing {s.turnClipLength:0.00}s, crouched {s.crouchTurnClipLength:0.00}s (0 = moves missing, the body just swings round)");
@@ -311,6 +316,55 @@ public static class SoldierBuilder
     }
 
     /// Plays a clip on the soldier at a given time (Editor, no play mode needed).
+    /// For every move in the controller: how low each foot's sole stands in the move (m over the feet line), so
+    /// SoldierLegs knows where each move's own ground is while it plays (a foot there is standing on it).
+    static void MoveGrounds(Animator anim, AnimatorController ac, Vector3[] soles, Transform root, out AnimationClip[] clips, out Vector2[] lows)
+    {
+        clips = null; lows = null;
+        if (soles == null || soles.Length != 8) return;
+        var foot = new[] { anim.GetBoneTransform(HumanBodyBones.LeftFoot), anim.GetBoneTransform(HumanBodyBones.RightFoot) };
+        var toes = new[] { anim.GetBoneTransform(HumanBodyBones.LeftToes), anim.GetBoneTransform(HumanBodyBones.RightToes) };
+        if (foot[0] == null || foot[1] == null) return;
+        float Lowest(int k)
+        {
+            var front = toes[k] != null ? toes[k] : foot[k];
+            float y = Mathf.Min(foot[k].TransformPoint(soles[4 * k]).y, foot[k].TransformPoint(soles[4 * k + 1]).y);
+            y = Mathf.Min(y, Mathf.Min(front.TransformPoint(soles[4 * k + 2]).y, front.TransformPoint(soles[4 * k + 3]).y));
+            return y - root.position.y;
+        }
+        var cl = new List<AnimationClip>();
+        var lw = new List<Vector2>();
+        var log = new System.Text.StringBuilder();
+        var mode = anim.cullingMode;
+        anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;   // (culled, the sampling doesn't pose the bones)
+        foreach (var clip in ac.animationClips.Distinct())
+        {
+            if (clip == null || clip.name.StartsWith("__preview__")) continue;
+            // where the foot stands: low in the move, but not its lowest moment (a heel strike or a push-off can
+            // dip a couple of cm under where the foot stands the rest of the step), so the 15th percentile
+            int n = Mathf.Clamp(Mathf.CeilToInt(clip.length * 60f), 12, 240);
+            var ls = new float[n];
+            var rs = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                Pose(anim, clip, clip.length * i / n);
+                ls[i] = Lowest(0);
+                rs[i] = Lowest(1);
+            }
+            System.Array.Sort(ls);
+            System.Array.Sort(rs);
+            float l = ls[Mathf.FloorToInt(n * 0.15f)], r = rs[Mathf.FloorToInt(n * 0.15f)];
+            cl.Add(clip);
+            lw.Add(new Vector2(l, r));
+            log.Append($"{clip.name} {l * 100f:0.0}/{r * 100f:0.0}, ");
+        }
+        anim.cullingMode = mode;
+        anim.Rebind();
+        clips = cl.ToArray();
+        lows = lw.ToArray();
+        Debug.Log($"[Trial] the moves' own ground (cm, left/right foot): {log}");
+    }
+
     public static void Pose(Animator anim, AnimationClip clip, float t)
     {
         var graph = PlayableGraph.Create("pose");

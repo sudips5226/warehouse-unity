@@ -35,6 +35,7 @@ public class MovementLabRunner : MonoBehaviour
     public string only = "";                   // case names, comma separated (empty = all)
     public bool pictures = true;
     public bool quitWhenDone = true;
+    public string tune = "";                   // slider overrides for this run, e.g. "walkStride=1,runSpeed=4.2" (the saved sliders are left alone)
 
     const float Dt = 1f / 60f;
     const int Cols = 8, TileW = 240, TileH = 300;
@@ -87,13 +88,28 @@ public class MovementLabRunner : MonoBehaviour
         public float animSpeed;
         public float low, pelvis;            // the legs: the move's own ground (m over the feet line) and how far the hips moved
         public bool lHeld, rHeld;            // ...and whether they hold each foot where it landed
-        public float lWorstAlong, rWorstAlong, lFootX, lFootY, rFootX, rFootY;   // the foot's lowest point: how far along the foot; the ankle's x and height
+        public float stride;                 // ...and how much longer than the move's own they make the steps (stride warping)
+        public float lWorstAlong, rWorstAlong, lFootX, lFootY, rFootX, rFootY, lFootZ, rFootZ;   // the foot's lowest point: how far along the foot; the ankle's x and height
     }
 
     // ------------------------------------------------------------------ set-up
 
     void Awake()
     {
+        if (!string.IsNullOrEmpty(tune))
+        {
+            // a copy of the sliders, so the saved asset is never touched
+            var copy = Instantiate(MoveTuning.I);
+            typeof(MoveTuning).GetField("instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).SetValue(null, copy);
+            foreach (var kv in tune.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var p = kv.Split('=');
+                var field = typeof(MoveTuning).GetField(p[0].Trim());
+                if (field == null || field.FieldType != typeof(float)) { Debug.LogError("[Lab] no slider " + p[0]); continue; }
+                field.SetValue(copy, float.Parse(p[1], CultureInfo.InvariantCulture));
+                Debug.Log($"[Lab] slider {field.Name} = {field.GetValue(copy)} for this run");
+            }
+        }
         Time.captureDeltaTime = Dt;
         realStart = Time.realtimeSinceStartup;
         BuildWorld();
@@ -450,7 +466,7 @@ public class MovementLabRunner : MonoBehaviour
             rKnee = B(HumanBodyBones.RightLowerLeg).position, rAnkle = B(HumanBodyBones.RightFoot).position,
             animSpeed = a.speed,
         };
-        if (s.Legs != null) { f.low = s.Legs.Low; f.pelvis = s.Legs.Pelvis; f.lHeld = s.Legs.Planted(0); f.rHeld = s.Legs.Planted(1); }
+        if (s.Legs != null) { f.low = s.Legs.Low; f.pelvis = s.Legs.Pelvis; f.lHeld = s.Legs.Planted(0); f.rHeld = s.Legs.Planted(1); f.stride = s.Legs.Stride; }
         var lt = B(HumanBodyBones.LeftToes); var rt = B(HumanBodyBones.RightToes);
         f.lHeel = B(HumanBodyBones.LeftFoot).TransformPoint(heelLocal[0]);
         f.lBall = lt != null ? lt.TransformPoint(ballLocal[0]) : f.lAnkle;
@@ -478,8 +494,8 @@ public class MovementLabRunner : MonoBehaviour
                 Vector3 fdir = toesT != null ? toesT.position - ankleT.position : s.transform.forward;
                 fdir.y = 0f;
                 float along = fdir.sqrMagnitude > 1e-6f ? Vector3.Dot(worst - ankleT.position, fdir.normalized) : 0f;
-                if (k == 0) { f.lClear = m; f.lWorstAlong = along; f.lFootX = ankleT.position.x; f.lFootY = ankleT.position.y; }
-                else { f.rClear = m; f.rWorstAlong = along; f.rFootX = ankleT.position.x; f.rFootY = ankleT.position.y; }
+                if (k == 0) { f.lClear = m; f.lWorstAlong = along; f.lFootX = ankleT.position.x; f.lFootY = ankleT.position.y; f.lFootZ = ankleT.position.z; }
+                else { f.rClear = m; f.rWorstAlong = along; f.rFootX = ankleT.position.x; f.rFootY = ankleT.position.y; f.rFootZ = ankleT.position.z; }
             }
         }
         var st = a.GetCurrentAnimatorStateInfo(0);
@@ -687,7 +703,7 @@ public class MovementLabRunner : MonoBehaviour
             F(clipPct), F(minGap * 100f), F(crossPct), F(rMin, "0.00"), F(rMean, "0.00"), F(rMax, "0.00"), F(fastPct), F(slowPct), "\"" + ev.ToString().Replace("\"", "'") + "\""));
 
         // every frame, for a closer look
-        var csv = new StringBuilder("t,x,y,z,speed,body_yaw,aim_yaw,grounded,state,clip,norm,anim_speed,l_planted,r_planted,l_clear,r_clear,gap,legs_low,legs_pelvis,l_held,r_held,l_worst_along,r_worst_along,l_ankle_x,l_ankle_y,r_ankle_x,r_ankle_y\n");
+        var csv = new StringBuilder("t,x,y,z,speed,body_yaw,aim_yaw,grounded,state,clip,norm,anim_speed,l_planted,r_planted,l_clear,r_clear,gap,legs_low,legs_pelvis,l_held,r_held,stride,l_worst_along,r_worst_along,l_ankle_x,l_ankle_y,r_ankle_x,r_ankle_y,l_ankle_z,r_ankle_z\n");
         for (int i = 0; i < n; i++)
         {
             var f = frames[i];
@@ -696,8 +712,8 @@ public class MovementLabRunner : MonoBehaviour
                 F(new Vector2(f.vel.x, f.vel.z).magnitude, "0.00"), F(f.bodyYaw, "0.0"), F(f.aimYaw, "0.0"), f.grounded ? "1" : "0",
                 StateName(f.state), f.clip ?? "", F(f.normTime, "0.000"), F(f.animSpeed, "0.00"),
                 (i > 0 && planted[0, i]) ? "1" : "0", (i > 0 && planted[1, i]) ? "1" : "0", F(f.lClear * 100f, "0.0"), F(f.rClear * 100f, "0.0"), F(gap * 100f, "0.0"),
-                F(f.low * 100f, "0.0"), F(f.pelvis * 100f, "0.0"), f.lHeld ? "1" : "0", f.rHeld ? "1" : "0",
-                F(f.lWorstAlong * 100f, "0"), F(f.rWorstAlong * 100f, "0"), F(f.lFootX, "0.000"), F(f.lFootY, "0.000"), F(f.rFootX, "0.000"), F(f.rFootY, "0.000")));
+                F(f.low * 100f, "0.0"), F(f.pelvis * 100f, "0.0"), f.lHeld ? "1" : "0", f.rHeld ? "1" : "0", F(f.stride, "0.00"),
+                F(f.lWorstAlong * 100f, "0"), F(f.rWorstAlong * 100f, "0"), F(f.lFootX, "0.000"), F(f.lFootY, "0.000"), F(f.rFootX, "0.000"), F(f.rFootY, "0.000"), F(f.lFootZ, "0.000"), F(f.rFootZ, "0.000")));
         }
         File.WriteAllText(Path.Combine(outDir, "cases", cur.name + ".csv"), csv.ToString());
     }

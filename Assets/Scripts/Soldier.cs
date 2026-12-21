@@ -16,6 +16,8 @@ public class Soldier : MonoBehaviour
     public float crouchTurnClipLength;
     public float freeWalkClipSpeed, freeRunClipSpeed;   // running free: the walk and run moves' own speeds (m/s) if not Mixamo's (0 = Mixamo's)
     public Vector3[] soles;             // the soles under the heels and balls of the feet, measured by the builder (SoldierLegs)
+    public AnimationClip[] groundClips; // ...and how low each move puts each foot on this soldier (x left, y right; m over the feet line)
+    public Vector2[] groundLows;
 
     // ---- who ----
     public int team;
@@ -161,7 +163,11 @@ public class Soldier : MonoBehaviour
     static readonly int ThrowP = Animator.StringToHash("Throw"), HitP = Animator.StringToHash("Hit");
     static readonly int CombatP = Animator.StringToHash("Combat"), SpeedP = Animator.StringToHash("Speed"), PaceP = Animator.StringToHash("Pace");
     static readonly int ArmPaceP = Animator.StringToHash("ArmPace"), GaitP = Animator.StringToHash("Gait");
-    float gait = 1f;              // how much faster than their own pace the moving moves play (PaceFor)
+    float gait = 1f;              // how much faster than their own pace the moving moves play (PaceFor, within PlayMin..PlayMax)
+    float strideWarp = 1f;        // how much longer than the moves' own the steps are made (SoldierLegs): the rest of the speed
+    /// How much slower or faster than recorded a move may play: past these it looks like slow motion or like
+    /// cartoonish quick steps, so the rest of a speed gap is made up with longer or shorter steps (stride warping).
+    public const float PlayMin = 0.9f, PlayMax = 1.12f;
     static readonly int TurnP = Animator.StringToHash("Turn"), TurnPaceP = Animator.StringToHash("TurnPace");
     int armsLayer = -1;           // the slower arm swing (SoldierBuilder), -1 if the controller hasn't got it
 
@@ -221,7 +227,7 @@ public class Soldier : MonoBehaviour
         if (relay == null) relay = anim.gameObject.AddComponent<SoldierIK>();
         relay.owner = this;
         armsLayer = anim.GetLayerIndex("Arms");
-        legs = new SoldierLegs(transform, anim, soles);
+        legs = new SoldierLegs(transform, anim, soles, groundClips, groundLows);
         anim.applyRootMotion = false;
         anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
     }
@@ -357,14 +363,18 @@ public class Soldier : MonoBehaviour
         // animation: the move in the soldier's own frame, in metres a second (the blend trees use the clip speeds)
         // the blend trees pick moves by the speeds their own steps go at, so they're told the speed divided by
         // the pace, and the moves play at that pace (Gait): same steps, quicker, feet still planted
-        gait = PaceFor(velocity.magnitude);
+        // ...but never past PlayMin..PlayMax of their own pace: in the 8-way blends a clamped pace just moves the
+        // blend to the neighbouring moves' speeds; running free, the steps are lengthened or shortened instead
+        gait = Mathf.Clamp(PaceFor(velocity.magnitude), PlayMin, PlayMax);
         Vector3 local = Quaternion.Euler(0, -bodyYaw, 0) * velocity / gait;
-        SetMoveParams(local, !(InCombat || wantAim || Crouched || Prone), dt);
+        float warp = SetMoveParams(local, !(InCombat || wantAim || Crouched || Prone), dt);
         anim.SetFloat(GaitP, gait);
         anim.SetBool(CrouchP, Crouched);
         anim.SetBool(ProneP, Prone);
         anim.SetBool(GroundedP, cc.isGrounded || vy > -3f && vy < 0f);
         anim.speed = StrideFor(velocity.magnitude);
+        // the stride sliders play the moves faster or slower than the ground needs: the steps get shorter or longer
+        strideWarp = warp / Mathf.Max(0.1f, anim.speed);
         // running free the animated arms carry the rifle: they swing slower than the legs (the arms layer)
         if (armsLayer >= 0) anim.SetLayerWeight(armsLayer, lowered * ikWeight * T.runningArmsCarry);
         anim.SetInteger(TurnP, turnT >= 0f ? (turnAmount < 0f ? -1 : 1) : 0);
@@ -444,7 +454,9 @@ public class Soldier : MonoBehaviour
     /// Free running (out of a fight): the body turns to run the way it's going and plays the forward moves,
     /// the long-stride sprint slowed down for a run, the way the Godot build does it. In a fight (or crouched):
     /// the 8-way moves, with the body facing the aim.
-    void SetMoveParams(Vector3 local, bool free, float dt)
+    /// Returns how much longer the steps must be than the free-run moves' own for their feet to keep up with the
+    /// ground (1 in a fight, where the blend already picks moves whose steps match).
+    float SetMoveParams(Vector3 local, bool free, float dt)
     {
         float damp = dt > 0f ? 0.08f : 0f;
         float speed = new Vector2(local.x, local.z).magnitude;
@@ -468,9 +480,12 @@ public class Soldier : MonoBehaviour
         if (speed <= WalkSpeed) clipSpeed = walkClip;
         else if (speed < RunSpeed) clipSpeed = Mathf.Lerp(walkClip, runClip, (speed - WalkSpeed) / (RunSpeed - WalkSpeed));
         else clipSpeed = runClip;
-        float pace = speed > 0.3f ? Mathf.Clamp(speed / clipSpeed, 0.5f, 2.2f) : 1f;
-        anim.SetFloat(PaceP, (free ? pace : 1f) * gait);
-        anim.SetFloat(ArmPaceP, (free ? pace * ArmSwing : 1f) * gait);
+        // up to a walk the blend with standing still shortens the steps by itself: the walk plays at its own pace
+        float pace = speed > WalkSpeed ? Mathf.Clamp(speed / clipSpeed, 0.5f, 2.2f) : 1f;
+        float ideal = pace * gait, play = free ? Mathf.Clamp(ideal, PlayMin, PlayMax) : gait;
+        anim.SetFloat(PaceP, play);
+        anim.SetFloat(ArmPaceP, free ? play * ArmSwing : gait);
+        return free ? ideal / play : 1f;
     }
 
     /// What the soldier is doing, in words, for the practice ground (so you can say which move looks wrong).
@@ -767,7 +782,7 @@ public class Soldier : MonoBehaviour
         {
             // feet on the real ground and held where they land; the hips (and the rifle with them) go down or up to reach
             bool stand = velocity.sqrMagnitude < 0.09f && turnT < 0f;
-            float lift = legs.Prepare(dt, LegsWanted, cc.isGrounded, stand, velocity, Crouched ? 1 : 0);
+            float lift = legs.Prepare(dt, LegsWanted, cc.isGrounded, stand, velocity, Crouched ? 1 : 0, strideWarp);
             if (lift != 0f) gun.position += Vector3.up * lift;
         }
         else legs?.Reset();
