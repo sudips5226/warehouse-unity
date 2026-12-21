@@ -55,7 +55,6 @@ public class PlayerDriver : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Z)) me.SetProne(!me.Prone);
         if (Input.GetKeyDown(KeyCode.R)) me.Reload();
         if (Input.GetKeyDown(KeyCode.G)) me.ThrowGrenade();
-        if (Input.GetKeyDown(KeyCode.F)) me.torchOn = !me.torchOn;
         if (Input.GetKeyDown(KeyCode.Space)) me.wantJump = true;
         if (Input.GetKeyDown(KeyCode.Q)) keyPeek = keyPeek == -1 ? 0 : -1;
         if (Input.GetKeyDown(KeyCode.E)) keyPeek = keyPeek == 1 ? 0 : 1;

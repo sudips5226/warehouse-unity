@@ -76,6 +76,8 @@ namespace Bunker
             cellLight = new float[MazeLayout.Levels * MazeLayout.Size * MazeLayout.Size];
             foreach (var lamp in layout.lamps)
                 cellLight[lamp.cell.Index] = Mathf.Max(cellLight[lamp.cell.Index], lamp.kind == 1 ? 0.85f : lamp.kind == 2 ? 0.6f : 0.35f);
+            // the whole bunker is lit now (no torches): bots can see you anywhere, brightest under a working lamp
+            for (int i = 0; i < cellLight.Length; i++) cellLight[i] = Mathf.Max(cellLight[i], 0.8f);
             levelRenderers = new Renderer[MazeLayout.Levels][];
             for (int l = 0; l < MazeLayout.Levels; l++) levelRenderers[l] = world.levelRoots[l].GetComponentsInChildren<Renderer>(true);
             cam = Camera.main;
@@ -129,7 +131,6 @@ namespace Bunker
                     bool isPlayer = !simulation && s == 0 && i == 0;
                     sol.isPlayer = isPlayer;
                     sol.callsign = sol.name = isPlayer ? "YOU" : Callsigns[named++ % Callsigns.Length];
-                    AddTorch(sol);
                     sol.gameObject.AddComponent<Footsteps>();
                     if (isPlayer)
                     {
@@ -161,24 +162,6 @@ namespace Bunker
             phase = Phase.Preview;
             PreviewLeft = PreviewSeconds;
             MatchTime = 0f;
-        }
-
-        void AddTorch(Soldier s)
-        {
-            var go = new GameObject("torch");
-            go.transform.SetParent(s.transform, false);     // a head torch: Soldier.PlaceTorch keeps it on the helmet
-            var li = go.AddComponent<Light>();
-            li.type = LightType.Spot;
-            li.range = 32f;
-            li.spotAngle = 58f;
-            li.innerSpotAngle = 30f;
-            li.intensity = s.isPlayer ? 85f : 65f;
-            li.color = new Color(1f, 0.95f, 0.85f);
-            li.shadows = LightShadows.None;
-            li.renderMode = LightRenderMode.ForcePixel;
-            s.torch = li;
-            s.torchOn = true;
-            s.PlaceTorch();
         }
 
         void PickLeader(int s)

@@ -22,7 +22,7 @@ public class Hud : MonoBehaviour
     const float StickRadius = 110f;
 
     Vector2 lookDelta;
-    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality, peekL, peekR, exit, slow, view, torchBtn, brainsBtn, walkBtn;
+    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality, peekL, peekR, exit, slow, view, brainsBtn, walkBtn;
     bool brains, walkToggle;
     Text reportText, slowLabel, viewLabel;
     int slowLevel, viewLevel;
@@ -147,7 +147,6 @@ public class Hud : MonoBehaviour
         quality = Button(safe, "GFX", new Vector2(0, 1), new Vector2(70, -150), 90, new Color(1, 1, 1, 0.25f));
         if (Bunker.BunkerMatch.I != null)
         {
-            torchBtn = Button(safe, "TORCH", new Vector2(1, 0), new Vector2(-640, 110), 95, new Color(1f, 0.9f, 0.5f, 0.35f));
             brainsBtn = Button(safe, "BRAINS", new Vector2(0, 1), new Vector2(300, -175), 90, new Color(0.6f, 0.9f, 1f, 0.25f));
             // walking: tap WALK (or push the stick only part way); pulling the stick up into a sprint turns it off
             walkBtn = Button(safe, "WALK", new Vector2(0, 0), new Vector2(150, 740), 100, new Color(1, 1, 1, 0.3f));
@@ -344,10 +343,8 @@ public class Hud : MonoBehaviour
         peekR.image.color = peek == 1 ? new Color(1f, 0.85f, 0.3f, 0.6f) : peekR.baseColor;
         if (quality.TakePress()) { qualityLevel = (qualityLevel + 1) % 3; ApplyQuality(); }
         if (exit.TakePress()) { Game.BackToMenu(); return; }
-        if (torchBtn != null)
+        if (brainsBtn != null)
         {
-            if (torchBtn.TakePress()) me.torchOn = !me.torchOn;
-            torchBtn.image.color = me.torchOn ? new Color(1f, 0.9f, 0.5f, 0.6f) : torchBtn.baseColor;
             if (brainsBtn.TakePress()) brains = !brains;
             if (walkBtn.TakePress()) walkToggle = !walkToggle;
             if (sprintLock || me.Dead) walkToggle = false;

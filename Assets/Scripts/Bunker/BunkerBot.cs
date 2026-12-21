@@ -497,7 +497,7 @@ namespace Bunker
                     break;
                 case Goal.Ambush:
                     ambushUntil = Time.time + 12f + p.patience * 40f;
-                    Say(p.discipline > 0.6f ? "Torch off. Let them walk into me." : "I'll wait here.");
+                    Say(p.discipline > 0.6f ? "Quiet now. Let them walk into me." : "I'll wait here.");
                     break;
                 case Goal.Investigate:
                     Say(p.aggression > 0.6f ? "Shots. That's where the fight is." : "Heard something. Checking it out.");
@@ -1106,6 +1106,7 @@ namespace Bunker
 
         void Torch()
         {
+            if (me.torch == null) { me.torchOn = false; return; }      // the bunker is lit: no torches
             // disciplined bots go dark when they're waiting or sneaking; berserkers never bother
             bool off = p.discipline > 0.55f && (goal == Goal.Ambush || (RecentThreatNear(20f) && target == null));
             if (target != null && p.discipline < 0.7f) off = false;
