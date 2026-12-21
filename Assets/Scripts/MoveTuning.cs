@@ -48,6 +48,10 @@ public class MoveTuning : ScriptableObject
     [Tooltip("How quickly the head and rifle turn to look ahead when you run free (per second)")]
     [Range(0.5f, 12f)] public float headTurnSpeed = 4f;
 
+    [Header("Move stick (bunker)")]
+    [Tooltip("How far the stick must be pushed before the soldier runs (0.85 = the outer 15%); less than that walks")]
+    [Range(0.5f, 1f)] public float runFromStick = 0.85f;
+
     [Header("Camera (PUBG style)")]
     [Range(0.8f, 4f)] public float cameraDistance = 1.6f;
     [Range(-0.5f, 1f)] public float cameraRight = 0.3f;

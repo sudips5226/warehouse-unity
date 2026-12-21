@@ -425,7 +425,7 @@ public static class SoldierBuilder
         t.children = kids;
     }
 
-    /// Natural pace: each move sits in the blend at the speed its own feet travel (walk about 1.6 m/s, run 4.3,
+    /// Natural pace: each move sits in the blend at the speed its own feet travel (walk about 1.6 m/s, run 4.3),
     /// so the Soldier's velocity picks the clip whose feet match the ground.
     static BlendTree Standing(AnimatorController ac)
     {

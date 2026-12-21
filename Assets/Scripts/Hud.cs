@@ -19,7 +19,9 @@ public class Hud : MonoBehaviour
     int stickPointer = -99;
     Vector2 stickOrigin, stickVec;
     bool sprintLock;
-    float StickRadius = 110f;            // the stick's reach (canvas points); the layout editor can change it
+    // the stick's reach (canvas points); the layout editor can change it. Bigger than before (110) so a thumb
+    // has room to walk at a part push before reaching the running edge on a phone screen
+    float StickRadius = 150f;
     Vector2 stickHome = new Vector2(330, 260);
 
     Vector2 lookDelta;
@@ -321,7 +323,7 @@ public class Hud : MonoBehaviour
         if (e.pointerId != stickPointer) return;
         Vector2 off = ToCanvas(e.position) - stickOrigin;
         // pull the stick well past the top of the ring to lock sprinting on
-        if (off.y > StickRadius * 1.7f && Mathf.Abs(off.x) < StickRadius) sprintLock = true;
+        if (off.y > StickRadius * 1.5f && Mathf.Abs(off.x) < StickRadius) sprintLock = true;
         else if (off.y < StickRadius * 0.3f) sprintLock = false;
         Vector2 v = Vector2.ClampMagnitude(off, StickRadius);
         stickKnob.anchoredPosition = v;
@@ -457,7 +459,7 @@ public class Hud : MonoBehaviour
     {
         var it = stickBase.gameObject.AddComponent<LayoutItem>();
         it.hud = this;
-        it.key = "STICK";
+        it.key = "STICK2";      // new name: the stick's default size changed, so an older saved size isn't used
         it.rt = stickBase;
         it.img = stickBase.GetComponent<Image>();
         it.defPos = stickHome;

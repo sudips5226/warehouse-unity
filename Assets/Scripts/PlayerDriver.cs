@@ -61,7 +61,8 @@ public class PlayerDriver : MonoBehaviour
 #if UNITY_EDITOR || UNITY_STANDALONE
         var keys = new Vector2((Input.GetKey(KeyCode.D) ? 1 : 0) - (Input.GetKey(KeyCode.A) ? 1 : 0),
                                (Input.GetKey(KeyCode.W) ? 1 : 0) - (Input.GetKey(KeyCode.S) ? 1 : 0));
-        if (keys != Vector2.zero) stick = keys.normalized * (Input.GetKey(KeyCode.LeftShift) ? 1f : 0.9f);
+        // keyboard: WASD walks, hold Left Shift to run, Left Alt to sprint
+        if (keys != Vector2.zero) stick = keys.normalized * (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.LeftAlt) ? 1f : 0.6f);
         if (Input.GetKeyDown(KeyCode.C)) me.SetCrouch(!me.Crouched);
         if (Input.GetKeyDown(KeyCode.Z)) me.SetProne(!me.Prone);
         if (Input.GetKeyDown(KeyCode.R)) me.Reload();
@@ -77,12 +78,14 @@ public class PlayerDriver : MonoBehaviour
         me.moveInput = stick;
         // bunker: WALK on, or the stick pushed less than about two thirds of the way, walks
         bool bunker = Bunker.BunkerMatch.I != null;
-        bool walkKey = false;
+        bool sprintKey = false;
 #if UNITY_EDITOR || UNITY_STANDALONE
-        walkKey = Input.GetKey(KeyCode.LeftControl);
+        sprintKey = Input.GetKey(KeyCode.LeftAlt);
 #endif
-        me.wantWalk = bunker && (hud.Walking || walkKey || stick.magnitude < 0.65f);
-        me.wantSprint = !(bunker && (hud.Walking || walkKey)) && (hud.Sprinting || stick.magnitude > 0.97f && stick.y > 0.85f);
+        // bunker: you walk unless the stick is pushed past runFromStick (0.85 = the outer 15% of its reach), or WALK is on.
+        // Sprinting needs the stick pulled well past the top of its ring (it locks on), not just a full push.
+        me.wantWalk = bunker && (hud.Walking || stick.magnitude < T.runFromStick);
+        me.wantSprint = !(bunker && hud.Walking) && (hud.Sprinting || sprintKey || (!bunker && stick.magnitude > 0.97f && stick.y > 0.85f));
         me.wantFire = (hud.Firing || mouseFire) && !(Game.I.Waiting && Game.I.bunker != null);
         me.wantAim = hud.Aiming;
         me.aimYaw = yaw;
