@@ -29,12 +29,17 @@ public class MoveTuning : ScriptableObject
     [Tooltip("How far the eyes and the camera move sideways (metres)")]
     [Range(0, 1)] public float peekShift = 0.42f;
 
-    [Header("Stride speed (1 = steps match the ground exactly; higher = quicker steps)")]
-    [Range(0.6f, 1.6f)] public float walkStride = 1f;
-    [Range(0.6f, 1.6f)] public float runStride = 1f;
-    [Range(0.6f, 1.6f)] public float sprintStride = 1f;
-    [Range(0.6f, 1.6f)] public float crouchStride = 1f;
-    [Range(0.6f, 1.6f)] public float proneStride = 1f;
+    [Header("Moving pace (1 = the move's own pace; the soldier always moves exactly as fast as its steps)")]
+    [Tooltip("All moves together: lower = slower steps and a slower soldier")]
+    [Range(0.6f, 1.4f)] public float moveSpeed = 1f;
+    [Range(0.6f, 1.4f)] public float walkPace = 1f;
+    [Tooltip("Running out of a fight (the long-stride run, rifle carried): 1 = full sprint pace")]
+    [Range(0.5f, 1.2f)] public float runPace = 0.75f;
+    [Tooltip("Running in a fight (body faces the aim, 8 directions)")]
+    [Range(0.6f, 1.4f)] public float fightRunPace = 1f;
+    [Range(0.6f, 1.4f)] public float sprintPace = 1f;
+    [Range(0.6f, 1.4f)] public float crouchPace = 1f;
+    [Range(0.6f, 1.4f)] public float pronePace = 1f;
 
     [Header("Arms and rifle")]
     [Tooltip("Running out of a fight: 1 = the running arms carry the rifle and pump with the stride, 0 = rifle held still")]

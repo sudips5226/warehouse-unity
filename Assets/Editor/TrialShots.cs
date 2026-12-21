@@ -213,20 +213,26 @@ public static class TrialShots
     /// below = the feet skate (the body goes faster than the steps), above = the steps run faster than the body.
     static void FootSlide(Soldier prefab)
     {
-        float wd = Soldier.WalkSpeed * 0.7071f, cd = Soldier.CrouchSpeed * 0.7071f;
+        Vector3 V(float[] table, float fallback, float x, float z)
+        {
+            var d = new Vector2(x, z).normalized;
+            float v = Soldier.NaturalSpeed(table, fallback, d);
+            return new Vector3(d.x * v, 0, d.y * v);
+        }
         var tests = new (string name, Vector3 move, bool crouch, float low)[]
         {
-            ("walk (fight)", new Vector3(0, 0, Soldier.WalkSpeed), false, 0f),
-            ("walk (free)", new Vector3(0, 0, Soldier.WalkSpeed), false, 1f),
-            ("run (fight)", new Vector3(0, 0, Soldier.RunSpeed), false, 0f),
-            ("run (free)", new Vector3(0, 0, Soldier.RunSpeed), false, 1f),
-            ("sprint", new Vector3(0, 0, Soldier.SprintSpeed), false, 1f),
-            ("walk back", new Vector3(0, 0, -Soldier.WalkSpeed), false, 0f),
-            ("strafe right", new Vector3(Soldier.RunSpeed, 0, 0), false, 0f),
-            ("walk diagonal", new Vector3(-wd, 0, wd), false, 0f),
-            ("crouch walk", new Vector3(0, 0, Soldier.CrouchSpeed), true, 0f),
-            ("crouch left", new Vector3(-Soldier.CrouchSpeed, 0, 0), true, 0f),
-            ("crouch diagonal", new Vector3(cd, 0, cd), true, 0f),
+            ("walk (fight)", V(prefab.walkTable, Soldier.WalkSpeed, 0, 1), false, 0f),
+            ("walk (free)", V(prefab.walkTable, Soldier.WalkSpeed, 0, 1), false, 1f),
+            ("run (fight)", V(prefab.runTable, Soldier.RunSpeed, 0, 1), false, 0f),
+            ("run diagonal (fight)", V(prefab.runTable, Soldier.RunSpeed, -1, 1), false, 0f),
+            ("run (free) = sprint stride at a slower pace", V(prefab.sprintTable, Soldier.SprintSpeed, 0, 1), false, 1f),
+            ("sprint", V(prefab.sprintTable, Soldier.SprintSpeed, 0, 1), false, 1f),
+            ("walk back", V(prefab.walkTable, Soldier.WalkSpeed, 0, -1), false, 0f),
+            ("strafe right", V(prefab.runTable, Soldier.RunSpeed, 1, 0), false, 0f),
+            ("walk diagonal", V(prefab.walkTable, Soldier.WalkSpeed, -1, 1), false, 0f),
+            ("crouch walk", V(prefab.crouchTable, Soldier.CrouchSpeed, 0, 1), true, 0f),
+            ("crouch left", V(prefab.crouchTable, Soldier.CrouchSpeed, -1, 0), true, 0f),
+            ("crouch diagonal", V(prefab.crouchTable, Soldier.CrouchSpeed, 1, 1), true, 0f),
         };
         var sb = new System.Text.StringBuilder("[Trial] feet on the ground move at (share of the soldier's speed):");
         foreach (var t in tests)

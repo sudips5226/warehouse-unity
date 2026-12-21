@@ -16,11 +16,13 @@ MonoBehaviour:
   crouchLeanStill: 14
   peekAngle: 28
   peekShift: 0.42
-  walkStride: 1
-  runStride: 1
-  sprintStride: 1
-  crouchStride: 1
-  proneStride: 1
+  moveSpeed: 1
+  walkPace: 1
+  runPace: 0.75
+  fightRunPace: 1
+  sprintPace: 1
+  crouchPace: 1
+  pronePace: 1
   runningArmsCarry: 1
   carryFromSpeed: 2.5
   gripFromShoulder: {x: -0.05, y: -0.06, z: 0.27}

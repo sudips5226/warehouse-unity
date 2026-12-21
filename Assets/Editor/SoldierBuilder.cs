@@ -75,6 +75,8 @@ public static class SoldierBuilder
         s.gun = rifle.transform;
         s.muzzle = muzzle;
         s.foregrip = foregrip;
+        s.walkTable = Table("walk"); s.runTable = Table("run"); s.sprintTable = Table("sprint"); s.crouchTable = Table("walk crouching");
+        Debug.Log($"[Trial] natural speeds (fwd, fwd-left, left, back-left, back, back-right, right, fwd-right): walk {string.Join(" ", s.walkTable.Select(v => v.ToString("0.00")))}; run {string.Join(" ", s.runTable.Select(v => v.ToString("0.00")))}; sprint {string.Join(" ", s.sprintTable.Select(v => v.ToString("0.00")))}; crouch {string.Join(" ", s.crouchTable.Select(v => v.ToString("0.00")))}");
         s.bodyRenderers = renderers.Cast<Renderer>().ToArray();
 
         var prefab = PrefabUtility.SaveAsPrefabAsset(root, Out + "Soldier.prefab");
@@ -416,19 +418,34 @@ public static class SoldierBuilder
         t.children = kids;
     }
 
-    /// Walk at 1.77 m/s, run at 4.42, sprint at 6.63: the blend tree positions are those real speeds,
-    /// so the Soldier's velocity picks the clip whose feet match the ground.
+    /// A move's own speed: how fast its feet carry the soldier at its natural pace (measured), else the fallback.
+    static float Natural(string file, float fallback) => ground.TryGetValue(file, out var g) ? g : fallback;
+
+    /// The eight (or fewer) directions of one gait, each placed at its own natural speed, so a move always plays
+    /// at its own pace and the soldier's speed picks the move whose steps fit.
+    static void AddGait(BlendTree t, string gait, float fallback, params string[] parts)
+    {
+        foreach (var (part, dir) in Directions)
+        {
+            if (parts.Length > 0 && System.Array.IndexOf(parts, part) < 0) continue;
+            float v = Natural(gait + " " + part, fallback);
+            Add2D(t, gait + " " + part, dir.x * v, dir.y * v);
+        }
+    }
+
+    /// Speed table for the soldier: one natural speed per direction (0 where the move is missing).
+    static float[] Table(string gait) => Directions.Select(d => ground.TryGetValue(gait + " " + d.part, out var g) ? g : 0f).ToArray();
+
+    /// The blend tree positions are the moves' own speeds, so the Soldier's velocity (divided by its pace)
+    /// picks the clip whose feet match the ground.
     static BlendTree Standing(AnimatorController ac)
     {
         var t = new BlendTree { name = "Standing", blendType = BlendTreeType.FreeformDirectional2D, blendParameter = "MoveX", blendParameterY = "MoveZ" };
         AssetDatabase.AddObjectToAsset(t, ac);
         Add2D(t, "idle aiming", 0, 0);
-        float w = Soldier.WalkSpeed, wd = w * 0.7071f, r = Soldier.RunSpeed, rd = r * 0.7071f, s = Soldier.SprintSpeed, sd = s * 0.7071f;
-        Add2D(t, "walk forward", 0, w); Add2D(t, "walk backward", 0, -w); Add2D(t, "walk left", -w, 0); Add2D(t, "walk right", w, 0);
-        Add2D(t, "walk forward left", -wd, wd); Add2D(t, "walk forward right", wd, wd); Add2D(t, "walk backward left", -wd, -wd); Add2D(t, "walk backward right", wd, -wd);
-        Add2D(t, "run forward", 0, r); Add2D(t, "run backward", 0, -r); Add2D(t, "run left", -r, 0); Add2D(t, "run right", r, 0);
-        Add2D(t, "run forward left", -rd, rd); Add2D(t, "run forward right", rd, rd); Add2D(t, "run backward left", -rd, -rd); Add2D(t, "run backward right", rd, -rd);
-        Add2D(t, "sprint forward", 0, s); Add2D(t, "sprint forward left", -sd, sd); Add2D(t, "sprint forward right", sd, sd);
+        AddGait(t, "walk", Soldier.WalkSpeed);
+        AddGait(t, "run", Soldier.RunSpeed);
+        AddGait(t, "sprint", Soldier.SprintSpeed, "forward", "forward left", "forward right");
         return t;
     }
 
@@ -441,8 +458,8 @@ public static class SoldierBuilder
         AssetDatabase.AddObjectToAsset(t, ac);
         var idle = Clip("idle aiming"); var walk = Clip("walk forward"); var sprint = Clip("sprint forward");
         if (idle != null) t.AddChild(idle, 0f);
-        if (walk != null) { t.AddChild(walk, Soldier.WalkSpeed); Phase(t, "walk forward", Soldier.WalkSpeed); }
-        if (sprint != null) { t.AddChild(sprint, Soldier.RunSpeed); Phase(t, "sprint forward", Soldier.SprintSpeed); }
+        if (walk != null) { t.AddChild(walk, Natural("walk forward", Soldier.WalkSpeed)); Phase(t, "walk forward"); }
+        if (sprint != null) { t.AddChild(sprint, Natural("sprint forward", Soldier.SprintSpeed)); Phase(t, "sprint forward"); }
         return t;
     }
 
@@ -451,10 +468,7 @@ public static class SoldierBuilder
         var t = new BlendTree { name = "Crouching", blendType = BlendTreeType.FreeformDirectional2D, blendParameter = "MoveX", blendParameterY = "MoveZ" };
         AssetDatabase.AddObjectToAsset(t, ac);
         Add2D(t, "idle crouching aiming", 0, 0);
-        float c = Soldier.CrouchSpeed, cd = c * 0.7071f;
-        Add2D(t, "walk crouching forward", 0, c); Add2D(t, "walk crouching backward", 0, -c); Add2D(t, "walk crouching left", -c, 0); Add2D(t, "walk crouching right", c, 0);
-        Add2D(t, "walk crouching forward left", -cd, cd); Add2D(t, "walk crouching forward right", cd, cd);
-        Add2D(t, "walk crouching backward left", -cd, -cd); Add2D(t, "walk crouching backward right", cd, -cd);
+        AddGait(t, "walk crouching", Soldier.CrouchSpeed);
         return t;
     }
 

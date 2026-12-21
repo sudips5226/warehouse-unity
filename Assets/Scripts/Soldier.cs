@@ -38,14 +38,20 @@ public class Soldier : MonoBehaviour
     public float lastHitTime = -10f;
     public Vector3 lastHitFrom;
 
-    // speeds that match the Mixamo moves, so feet don't slide (measured from the clips)
+    // fallback speeds, used only where a move's own speed wasn't measured (see the tables below)
     public const float WalkSpeed = 1.77f, RunSpeed = 4.42f, SprintSpeed = 6.63f;
     public const float CrouchSpeed = 1.88f, ProneForward = 0.22f, ProneBack = 0.41f;
     const float Gravity = 20f, JumpSpeed = 5.2f;
     public const int MagSize = 30;
     const float ShotInterval = 0.09f, ReloadTime = 2.2f;
 
+    /// How fast each move's feet carry the soldier at its own pace (m/s), measured on this soldier when the
+    /// prefab is built. Eight directions: forward, forward left, left, back left, back, back right, right, forward right.
+    public float[] walkTable, runTable, sprintTable, crouchTable;
+
     CharacterController cc;
+    float pace = 1f;             // how fast the moves play (1 = their own pace); the soldier's speed scales with it
+    string gaitName = "still";
     float vy;
     Vector3 velocity;            // world, horizontal
     float bodyYaw;
@@ -136,16 +142,20 @@ public class Soldier : MonoBehaviour
         if (wish.sqrMagnitude > 1e-4f) wish.Normalize();
 
         bool sprinting = wantSprint && !Crouched && !Prone && !InCombat && !Reloading && stick > 0.5f && moveInput.y > 0.6f * stick;
-        float top;
-        if (Prone) top = moveInput.y >= 0 ? ProneForward : ProneBack;
-        else if (Crouched) top = CrouchSpeed;
-        else if (sprinting) top = SprintSpeed;
-        else top = stick < 0.55f ? WalkSpeed : RunSpeed;
-        if (wantAim && !Prone) top = Mathf.Min(top, Crouched ? CrouchSpeed : WalkSpeed);
-        if (Prone && Mathf.Abs(moveInput.y) < 0.2f) wish = Vector3.zero;   // no crawling sideways
-        if (Prone) wish = fwd * Mathf.Sign(moveInput.y) * (wish == Vector3.zero ? 0 : 1);
-        if (Time.time < proneSwitch) wish = Vector3.zero;                 // getting down or up
-
+        // natural pace: the soldier moves exactly as fast as the move's steps carry it (times its pace slider),
+        // so the feet stay planted and the steps never have to be sped up
+        bool freeRun = !(InCombat || wantAim || Crouched || Prone);
+        Vector2 stickDir = stick > 0.01f ? new Vector2(moveInput.x, moveInput.y).normalized : Vector2.up;
+        Vector2 legsDir = freeRun ? Vector2.up : stickDir;   // running free, the body turns to face the way it goes
+        float top, gaitPace;
+        if (Prone) { top = moveInput.y >= 0 ? ProneForward : ProneBack; gaitPace = T.pronePace; gaitName = "crawl"; }
+        else if (Crouched) { top = NaturalSpeed(crouchTable, CrouchSpeed, stickDir); gaitPace = T.crouchPace; gaitName = "crouch walk"; }
+        else if (sprinting) { top = NaturalSpeed(sprintTable, SprintSpeed, Vector2.up); gaitPace = T.sprintPace; gaitName = "sprint"; }
+        else if (stick < 0.55f || wantAim) { top = NaturalSpeed(walkTable, WalkSpeed, legsDir); gaitPace = T.walkPace; gaitName = "walk"; }
+        else if (freeRun) { top = NaturalSpeed(sprintTable, SprintSpeed, Vector2.up); gaitPace = T.runPace; gaitName = "run"; }
+        else { top = NaturalSpeed(runTable, RunSpeed, stickDir); gaitPace = T.fightRunPace; gaitName = "run"; }
+        gaitPace *= T.moveSpeed;
+        top *= gaitPace;
         Vector3 target = wish * top * Mathf.Clamp01(stick * 1.6f);
         float accel = cc.isGrounded ? 14f : 3f;
         velocity = Vector3.MoveTowards(velocity, target, accel * dt);
@@ -201,12 +211,16 @@ public class Soldier : MonoBehaviour
         crouchLean = Mathf.MoveTowards(crouchLean, CrouchLeanFor(velocity.magnitude), dt * 60f);
 
         // animation: the move in the soldier's own frame, in metres a second (the blend trees use the clip speeds)
+        // the blend trees sit at the moves' own speeds, so tell them the speed divided by the pace: they pick the
+        // move whose steps fit, and the animator plays it at that pace
+        float wantPace = velocity.magnitude > 0.3f ? gaitPace : 1f;
+        pace = Mathf.MoveTowards(pace, wantPace, dt * 2f);
         Vector3 local = Quaternion.Euler(0, -bodyYaw, 0) * velocity;
-        SetMoveParams(local, !(InCombat || wantAim || Crouched || Prone), dt);
+        SetMoveParams(local / Mathf.Max(0.3f, pace), !(InCombat || wantAim || Crouched || Prone), dt);
         anim.SetBool(CrouchP, Crouched);
         anim.SetBool(ProneP, Prone);
         anim.SetBool(GroundedP, cc.isGrounded || vy > -3f && vy < 0f);
-        anim.speed = StrideFor(velocity.magnitude);
+        anim.speed = Dead ? 1f : pace;
     }
 
     /// Free running (out of a fight): the body turns to run the way it's going and plays the forward moves,
@@ -229,13 +243,7 @@ public class Soldier : MonoBehaviour
             anim.SetFloat(SpeedP, speed);
         }
         anim.SetBool(CombatP, !free);
-        // the free-run tree: idle at 0, walk at WalkSpeed, sprint clip from RunSpeed; play the clips at the pace that keeps the feet planted
-        float clipSpeed;
-        if (speed <= WalkSpeed) clipSpeed = WalkSpeed;
-        else if (speed < RunSpeed) clipSpeed = Mathf.Lerp(WalkSpeed, SprintSpeed, (speed - WalkSpeed) / (RunSpeed - WalkSpeed));
-        else clipSpeed = SprintSpeed;
-        float pace = speed > 0.3f ? Mathf.Clamp(speed / clipSpeed, 0.6f, 1.6f) : 1f;
-        anim.SetFloat(PaceP, free ? pace : 1f);
+        anim.SetFloat(PaceP, 1f);   // every move plays at its own pace; the soldier's pace is anim.speed
     }
 
     /// What the soldier is doing, in words, for the practice ground (so you can say which move looks wrong).
@@ -245,7 +253,7 @@ public class Soldier : MonoBehaviour
         string posture = Prone ? (Time.time < proneSwitch ? "GETTING DOWN/UP" : "PRONE") : Crouched ? "CROUCHED" : !cc.isGrounded ? "IN THE AIR" : "STANDING";
         Vector3 local = Quaternion.Euler(0, -bodyYaw, 0) * velocity;
         float speed = new Vector2(local.x, local.z).magnitude;
-        string gait = speed < 0.3f ? "still" : Prone ? "crawl" : Crouched ? "crouch walk" : speed < 3f ? "walk" : speed < 5.5f ? "run" : "sprint";
+        string gait = speed < 0.3f ? "still" : gaitName;
         string dir = "";
         if (speed >= 0.3f)
         {
@@ -257,7 +265,7 @@ public class Soldier : MonoBehaviour
         string mode = Prone || Crouched ? "" : free ? "  |  FREE (rifle down, body turns to run)" : "  |  FIGHT (faces aim, 8-way)";
         string extra = (wantAim ? "  |  AIM" : "") + (Mathf.Abs(lean) > 0.05f ? (lean > 0 ? "  |  PEEK R" : "  |  PEEK L") : "")
                      + (Reloading ? "  |  RELOAD" : "") + (throwLeft > 0f ? "  |  GRENADE" : "") + (wantFire ? "  |  FIRE" : "");
-        return $"{posture}  |  {gait}{dir}  {speed:0.0} m/s{mode}{extra}";
+        return $"{posture}  |  {gait}{dir}  {speed:0.0} m/s, pace {pace:0.00}{mode}{extra}";
     }
 
     public void SetCrouch(bool on)
@@ -468,14 +476,14 @@ public class Soldier : MonoBehaviour
 
     float CrouchLeanFor(float speed) => (Crouched && !Prone && !Dead) ? (speed > 0.4f ? T.crouchLeanMoving : T.crouchLeanStill) : 0f;
 
-    /// Playback speed of the moves for the way the soldier is moving (the stride sliders; 1 = feet match the ground).
-    float StrideFor(float speed)
+    /// The speed a move's steps carry the soldier in a direction (x right, y forward), from its table of eight.
+    public static float NaturalSpeed(float[] table, float fallback, Vector2 dir)
     {
-        if (Dead || speed < 0.3f) return 1f;
-        if (Prone) return T.proneStride;
-        if (Crouched) return T.crouchStride;
-        if (speed < (WalkSpeed + RunSpeed) * 0.5f) return T.walkStride;
-        return speed < (RunSpeed + SprintSpeed) * 0.5f ? T.runStride : T.sprintStride;
+        if (table == null || table.Length != 8) return fallback;
+        float a = Mathf.Repeat(Mathf.Atan2(-dir.x, dir.y) * Mathf.Rad2Deg, 360f) / 45f;   // 0 forward, 2 left, 4 back, 6 right
+        int i = Mathf.FloorToInt(a) % 8, j = (i + 1) % 8;
+        float vi = table[i] > 0.1f ? table[i] : fallback, vj = table[j] > 0.1f ? table[j] : fallback;
+        return Mathf.Lerp(vi, vj, a - Mathf.Floor(a));
     }
 
     /// Crouched: the lower back bends forward over the knees while the chest above it keeps its angle, so
