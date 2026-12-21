@@ -166,9 +166,7 @@ namespace Bunker
         void AddTorch(Soldier s)
         {
             var go = new GameObject("torch");
-            go.transform.SetParent(s.gun, false);
-            go.transform.localPosition = new Vector3(0.03f, 0.02f, 0.45f);
-            go.transform.localRotation = Quaternion.Euler(4f, 0, 0);
+            go.transform.SetParent(s.transform, false);     // a head torch: Soldier.PlaceTorch keeps it on the helmet
             var li = go.AddComponent<Light>();
             li.type = LightType.Spot;
             li.range = 32f;
@@ -180,6 +178,7 @@ namespace Bunker
             li.renderMode = LightRenderMode.ForcePixel;
             s.torch = li;
             s.torchOn = true;
+            s.PlaceTorch();
         }
 
         void PickLeader(int s)

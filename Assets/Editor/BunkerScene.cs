@@ -271,11 +271,12 @@ public static class BunkerScene
             if (torch)
             {
                 var li = new GameObject("torch").AddComponent<Light>();
-                li.transform.SetParent(s.gun, false);
-                li.transform.localPosition = new Vector3(0.03f, 0.02f, 0.45f);
+                li.transform.SetParent(s.transform, false);
                 li.type = LightType.Spot;
                 li.range = 32f; li.spotAngle = 58f; li.innerSpotAngle = 30f; li.intensity = 85f;
                 li.color = new Color(1f, 0.95f, 0.85f);
+                s.torch = li;
+                s.PlaceTorch();          // on the helmet, like in the game
             }
             return s;
         }

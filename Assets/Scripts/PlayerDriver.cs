@@ -65,7 +65,14 @@ public class PlayerDriver : MonoBehaviour
 #endif
         if (Game.I.Waiting && Game.I.bunker != null) { stick = Vector2.zero; mouseFire = false; }   // the map is up: stand still
         me.moveInput = stick;
-        me.wantSprint = hud.Sprinting || stick.magnitude > 0.97f && stick.y > 0.85f;
+        // bunker: WALK on, or the stick pushed less than about two thirds of the way, walks
+        bool bunker = Bunker.BunkerMatch.I != null;
+        bool walkKey = false;
+#if UNITY_EDITOR || UNITY_STANDALONE
+        walkKey = Input.GetKey(KeyCode.LeftControl);
+#endif
+        me.wantWalk = bunker && (hud.Walking || walkKey || stick.magnitude < 0.65f);
+        me.wantSprint = !(bunker && (hud.Walking || walkKey)) && (hud.Sprinting || stick.magnitude > 0.97f && stick.y > 0.85f);
         me.wantFire = (hud.Firing || mouseFire) && !(Game.I.Waiting && Game.I.bunker != null);
         me.wantAim = hud.Aiming;
         me.aimYaw = yaw;

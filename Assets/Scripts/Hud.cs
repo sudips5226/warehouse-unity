@@ -22,8 +22,8 @@ public class Hud : MonoBehaviour
     const float StickRadius = 110f;
 
     Vector2 lookDelta;
-    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality, peekL, peekR, exit, slow, view, torchBtn, brainsBtn;
-    bool brains;
+    HoldButton fireR, fireL, aim, jump, crouch, prone, reload, grenade, quality, peekL, peekR, exit, slow, view, torchBtn, brainsBtn, walkBtn;
+    bool brains, walkToggle;
     Text reportText, slowLabel, viewLabel;
     int slowLevel, viewLevel;
     float shownAt;
@@ -43,6 +43,8 @@ public class Hud : MonoBehaviour
     public int View => viewLevel;
     /// Bunker: show what the bots near you are thinking.
     public bool Brains => brains;
+    /// Bunker: WALK is on (walk however far the stick is pushed).
+    public bool Walking => walkToggle;
 
     public static Hud Create(Soldier me)
     {
@@ -147,6 +149,8 @@ public class Hud : MonoBehaviour
         {
             torchBtn = Button(safe, "TORCH", new Vector2(1, 0), new Vector2(-640, 110), 95, new Color(1f, 0.9f, 0.5f, 0.35f));
             brainsBtn = Button(safe, "BRAINS", new Vector2(0, 1), new Vector2(300, -175), 90, new Color(0.6f, 0.9f, 1f, 0.25f));
+            // walking: tap WALK (or push the stick only part way); pulling the stick up into a sprint turns it off
+            walkBtn = Button(safe, "WALK", new Vector2(0, 0), new Vector2(150, 740), 100, new Color(1, 1, 1, 0.3f));
             qualityLevel = Application.isMobilePlatform ? 0 : 1;      // phones start on LOW in the bunker (lots of lights)
         }
 
@@ -162,7 +166,7 @@ public class Hud : MonoBehaviour
         healthFill.fillMethod = Image.FillMethod.Horizontal;
 
         scoreText = NewText("Score", safe, 38, TextAnchor.MiddleCenter, new Vector2(0.5f, 1), new Vector2(0, -45));
-        feedText = NewText("Feed", safe, 26, TextAnchor.UpperRight, new Vector2(1, 1), new Vector2(-230, -90));
+        feedText = NewText("Feed", safe, 26, TextAnchor.UpperRight, new Vector2(1, 1), new Vector2(Bunker.BunkerMatch.I != null ? -560 : -230, -90));   // bunker: left of the map
         feedText.rectTransform.sizeDelta = new Vector2(400, 200);
         fpsText = NewText("Fps", safe, 26, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(170, -50));
         fpsText.rectTransform.sizeDelta = new Vector2(300, 60);
@@ -345,6 +349,9 @@ public class Hud : MonoBehaviour
             if (torchBtn.TakePress()) me.torchOn = !me.torchOn;
             torchBtn.image.color = me.torchOn ? new Color(1f, 0.9f, 0.5f, 0.6f) : torchBtn.baseColor;
             if (brainsBtn.TakePress()) brains = !brains;
+            if (walkBtn.TakePress()) walkToggle = !walkToggle;
+            if (sprintLock || me.Dead) walkToggle = false;
+            walkBtn.image.color = walkToggle ? new Color(0.6f, 1f, 0.6f, 0.6f) : walkBtn.baseColor;
             brainsBtn.image.color = brains ? new Color(0.6f, 0.9f, 1f, 0.6f) : brainsBtn.baseColor;
         }
         if (slow != null)

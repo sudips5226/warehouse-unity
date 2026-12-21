@@ -5,10 +5,20 @@ using UnityEngine.UI;
 namespace Bunker
 {
     /// Draws one level of the maze as a small picture: rooms, walls, doorways, stairs, the squads' start
-    /// rooms and the blast door. Shown for 10 seconds before the match, then never again.
+    /// rooms and the blast door. Shown big for 10 seconds before the match, then in the corner all match
+    /// (tap it to see all three levels again).
     public static class MapPreview
     {
         const int Px = 40, Wall = 4;
+
+        /// Where a point of the bunker falls on a level's map picture, 0..1 across and up (north is up).
+        public static Vector2 ToUv(Vector3 world)
+        {
+            int size = MazeLayout.Size * Px + Wall;
+            float u = (world.x / MazeLayout.Cell + MazeLayout.Size * 0.5f) * Px + Wall * 0.5f;
+            float v = (world.z / MazeLayout.Cell + MazeLayout.Size * 0.5f) * Px + Wall * 0.5f;
+            return new Vector2(Mathf.Clamp01(u / size), Mathf.Clamp01(v / size));
+        }
 
         public static Texture2D Make(MazeLayout m, int level, int mySquad)
         {
@@ -99,8 +109,8 @@ namespace Bunker
         }
     }
 
-    /// The bunker's extra screens: the 10-second map, what the bots are thinking (BRAINS), the result,
-    /// and the tints for water, gas and very low health.
+    /// The bunker's extra screens: the 10-second map, the map in the corner (with enemy footsteps you can hear),
+    /// what the bots are thinking (BRAINS), the result, and the tints for water, gas and very low health.
     public class BunkerHud : MonoBehaviour
     {
         BunkerMatch match;
@@ -109,7 +119,21 @@ namespace Bunker
         Font font;
         Sprite square;
         RectTransform root, preview, results;
-        Text countdown, resultTitle, resultLine, resultTable;
+        Text countdown, resultTitle, resultLine, resultTable, previewTitle;
+        // the map in the corner
+        RectTransform safe, mini, miniArrow;
+        RawImage miniMap;
+        readonly Texture2D[] levelMaps = new Texture2D[MazeLayout.Levels];
+        readonly RectTransform[] hereMarks = new RectTransform[MazeLayout.Levels];
+        int miniLevel = -1;
+        bool mapOpen;
+        Sprite dotSprite, arrowSprite;
+        const float MiniSize = 330f, StepShowSeconds = 1.6f;
+        // enemy footsteps you could hear, shown on the corner map for a moment
+        struct Blip { public Vector3 pos; public float time; }
+        readonly List<Blip> blips = new List<Blip>();
+        readonly List<Image> blipDots = new List<Image>();
+        int heardId = -1;
         Image tint;
         readonly List<Text> labels = new List<Text>();
         AudioSource breath;
@@ -144,6 +168,15 @@ namespace Bunker
             scaler.matchWidthOrHeight = 1f;
             cg.AddComponent<GraphicRaycaster>();
             root = (RectTransform)cg.transform;
+            // the safe area keeps the map away from the camera hole and rounded corners
+            safe = (RectTransform)new GameObject("Safe", typeof(RectTransform)).transform;
+            safe.SetParent(root, false);
+            var sa = Screen.safeArea;
+            safe.anchorMin = new Vector2(sa.xMin / Screen.width, sa.yMin / Screen.height);
+            safe.anchorMax = new Vector2(sa.xMax / Screen.width, sa.yMax / Screen.height);
+            safe.offsetMin = safe.offsetMax = Vector2.zero;
+            dotSprite = Shape(false);
+            arrowSprite = Shape(true);
 
             tint = Img(root, new Color(0, 0, 0, 0));
             Fill(tint.rectTransform);
@@ -159,6 +192,7 @@ namespace Bunker
             }
 
             BuildPreview();
+            if (me != null) BuildMiniMap();
             if (me != null)
             {
                 var b = Btn(root, "SWAP", new Vector2(-330, -330), new Color(0.85f, 0.65f, 0.2f, 0.85f), () => { if (swapCase != null) swapCase.Swap(me); });
@@ -185,6 +219,10 @@ namespace Bunker
         {
             preview = Img(root, new Color(0.02f, 0.025f, 0.03f, 0.93f)).rectTransform;
             Fill(preview);
+            // during the match the big map is opened from the corner map; tap anywhere to close it
+            var close = preview.gameObject.AddComponent<Button>();
+            close.transition = Selectable.Transition.None;
+            close.onClick.AddListener(() => { if (match.phase == BunkerMatch.Phase.Playing) mapOpen = false; });
             int mySquad = me != null ? me.team : 0;
             string[] names = { "LEVEL 1  (you start here)", "LEVEL 2  (the key is here somewhere)", "LEVEL 3  (blast door)" };
             for (int l = 0; l < MazeLayout.Levels; l++)
@@ -192,19 +230,163 @@ namespace Bunker
                 var go = new GameObject("map " + l, typeof(RectTransform));
                 go.transform.SetParent(preview, false);
                 var raw = go.AddComponent<RawImage>();
-                raw.texture = MapPreview.Make(match.layout, l, mySquad);
+                raw.texture = levelMaps[l] = MapPreview.Make(match.layout, l, mySquad);
+                raw.raycastTarget = false;
                 var rt = raw.rectTransform;
                 rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = new Vector2(540, 540);
                 rt.anchoredPosition = new Vector2((l - 1) * 590, -20);
                 var t = Label(preview, names[l], 30, new Vector2((l - 1) * 590, 290), new Color(1f, 0.9f, 0.7f), TextAnchor.MiddleCenter);
                 t.rectTransform.sizeDelta = new Vector2(580, 44);
+                // "you are here", shown during the match on your level
+                var here = new GameObject("you", typeof(RectTransform));
+                here.transform.SetParent(rt, false);
+                var hi = here.AddComponent<Image>();
+                hi.sprite = arrowSprite;
+                hi.color = new Color(1f, 1f, 1f, 1f);
+                hi.raycastTarget = false;
+                hereMarks[l] = hi.rectTransform;
+                hereMarks[l].anchorMin = hereMarks[l].anchorMax = Vector2.zero;
+                hereMarks[l].sizeDelta = new Vector2(30, 30);
+                here.SetActive(false);
             }
-            var title = Label(preview, "MEMORISE THE MAP", 56, new Vector2(0, 420), new Color(1f, 0.85f, 0.55f), TextAnchor.MiddleCenter);
-            title.rectTransform.sizeDelta = new Vector2(1600, 80);
+            previewTitle = Label(preview, "MEMORISE THE MAP", 56, new Vector2(0, 420), new Color(1f, 0.85f, 0.55f), TextAnchor.MiddleCenter);
+            previewTitle.rectTransform.sizeDelta = new Vector2(1600, 80);
             countdown = Label(preview, "10", 64, new Vector2(0, 350), Color.white, TextAnchor.MiddleCenter);
-            var legend = Label(preview, "White outline: your squad.  Yellow ramps: stairs up.  Green: the blast door.  The key isn't shown.\nThe map disappears when the match starts. The water rises from minute 4.", 26, new Vector2(0, -350), new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter);
+            var legend = Label(preview, "White outline: your squad.  Yellow ramps: stairs up.  Green: the blast door.  The key isn't shown.\nThe map of your level stays in the corner during the match: tap it to see all three. The water rises from minute 4.", 26, new Vector2(0, -350), new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter);
             legend.rectTransform.sizeDelta = new Vector2(1800, 90);
+        }
+
+        /// The map of the level you're on, in the top-right corner, with you as an arrow and red marks
+        /// where enemy footsteps you could hear came from.
+        void BuildMiniMap()
+        {
+            var frame = Img(safe, new Color(0f, 0f, 0f, 0.35f)).rectTransform;
+            frame.anchorMin = frame.anchorMax = new Vector2(1f, 1f);
+            frame.pivot = new Vector2(1f, 1f);
+            frame.anchoredPosition = new Vector2(-24f, -24f);
+            frame.sizeDelta = Vector2.one * (MiniSize + 8f);
+            frame.GetComponent<Image>().raycastTarget = false;
+            mini = frame;
+            var go = new GameObject("corner map", typeof(RectTransform));
+            go.transform.SetParent(frame, false);
+            miniMap = go.AddComponent<RawImage>();
+            miniMap.color = new Color(1f, 1f, 1f, 0.85f);
+            var rt = miniMap.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = Vector2.one * MiniSize;
+            var open = go.AddComponent<Button>();
+            open.transition = Selectable.Transition.None;
+            open.onClick.AddListener(() => { if (match.phase == BunkerMatch.Phase.Playing) mapOpen = true; });
+            var lvl = Label(frame, "", 22, Vector2.zero, new Color(1f, 0.9f, 0.7f), TextAnchor.UpperLeft);
+            lvl.name = "level";
+            lvl.rectTransform.anchorMin = lvl.rectTransform.anchorMax = new Vector2(0f, 0f);
+            lvl.rectTransform.pivot = new Vector2(0f, 1f);
+            lvl.rectTransform.anchoredPosition = new Vector2(6f, -4f);
+            lvl.rectTransform.sizeDelta = new Vector2(MiniSize, 30f);
+            var a = new GameObject("you", typeof(RectTransform));
+            a.transform.SetParent(rt, false);
+            var ai = a.AddComponent<Image>();
+            ai.sprite = arrowSprite;
+            ai.color = Color.white;
+            ai.raycastTarget = false;
+            miniArrow = ai.rectTransform;
+            miniArrow.anchorMin = miniArrow.anchorMax = Vector2.zero;
+            miniArrow.sizeDelta = new Vector2(24f, 24f);
+            mini.gameObject.SetActive(false);
+        }
+
+        void MiniMap()
+        {
+            if (mini == null) return;
+            bool playing = match.phase == BunkerMatch.Phase.Playing;
+            mini.gameObject.SetActive(playing && !mapOpen);
+            if (!playing) { mapOpen = false; heardId = -1; }
+            var cam = Camera.main;
+            Vector3 at = !me.Dead ? me.transform.position : cam != null ? cam.transform.position - Vector3.up : me.transform.position;
+            int level = BunkerMatch.LevelOf(at.y);
+            float yaw = !me.Dead ? me.aimYaw : cam != null ? cam.transform.eulerAngles.y : 0f;
+            for (int l = 0; l < hereMarks.Length; l++)
+            {
+                if (hereMarks[l] == null) continue;
+                bool show = playing && l == level;
+                hereMarks[l].gameObject.SetActive(show);
+                if (show)
+                {
+                    hereMarks[l].anchoredPosition = MapPreview.ToUv(at) * 540f;
+                    hereMarks[l].localEulerAngles = new Vector3(0, 0, -yaw);
+                }
+            }
+            if (!playing) return;
+            if (level != miniLevel)
+            {
+                miniLevel = level;
+                miniMap.texture = levelMaps[level];
+                mini.Find("level").GetComponent<Text>().text = "LEVEL " + (level + 1);
+                blips.Clear();
+            }
+            miniArrow.anchoredPosition = MapPreview.ToUv(at) * MiniSize;
+            miniArrow.localEulerAngles = new Vector3(0, 0, -yaw);
+
+            // enemy footsteps: any enemy step on your level close enough for you to hear it
+            if (heardId < 0) heardId = SoundBus.Latest;
+            heardId = SoundBus.Since(heardId, e =>
+            {
+                if (me.Dead || e.source == null || e.source.team == me.team) return;
+                if (e.kind != SoundKind.Step && e.kind != SoundKind.Splash) return;
+                if (BunkerMatch.LevelOf(e.pos.y) != level) return;
+                Vector3 d = e.pos - me.transform.position;
+                d.y = 0f;
+                if (d.magnitude > e.radius) return;
+                blips.Add(new Blip { pos = e.pos, time = e.time });
+            });
+            blips.RemoveAll(b => Time.time - b.time > StepShowSeconds);
+            while (blipDots.Count < blips.Count)
+            {
+                var g = new GameObject("step", typeof(RectTransform));
+                g.transform.SetParent(miniMap.rectTransform, false);
+                var im = g.AddComponent<Image>();
+                im.sprite = dotSprite;
+                im.raycastTarget = false;
+                im.rectTransform.anchorMin = im.rectTransform.anchorMax = Vector2.zero;
+                im.rectTransform.sizeDelta = new Vector2(16f, 16f);
+                blipDots.Add(im);
+            }
+            for (int i = 0; i < blipDots.Count; i++)
+            {
+                bool on = i < blips.Count;
+                blipDots[i].gameObject.SetActive(on);
+                if (!on) continue;
+                float age = (Time.time - blips[i].time) / StepShowSeconds;
+                blipDots[i].color = new Color(1f, 0.2f, 0.15f, 1f - age);
+                blipDots[i].rectTransform.anchoredPosition = MapPreview.ToUv(blips[i].pos) * MiniSize;
+            }
+            miniArrow.SetAsLastSibling();
+        }
+
+        /// A small white dot, or an arrow pointing up, drawn in code.
+        static Sprite Shape(bool arrow)
+        {
+            const int n = 32;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float fx = (x + 0.5f) / n - 0.5f, fy = (y + 0.5f) / n - 0.5f;
+                    bool inside;
+                    if (arrow)
+                    {
+                        // a chevron: wide at the bottom, a point at the top
+                        float half = Mathf.Lerp(0.42f, 0f, (fy + 0.42f) / 0.84f);
+                        inside = fy > -0.42f && fy < 0.42f && Mathf.Abs(fx) < half && !(fy < -0.15f && Mathf.Abs(fx) < (-0.15f - fy) * 0.9f);
+                    }
+                    else inside = fx * fx + fy * fy < 0.2f;
+                    px[y * n + x] = inside ? new Color32(255, 255, 255, 255) : new Color32(255, 255, 255, 0);
+                }
+            tex.SetPixels32(px);
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f));
         }
 
         void BuildResults()
@@ -232,8 +414,12 @@ namespace Bunker
         void Update()
         {
             if (match == null) return;
-            preview.gameObject.SetActive(match.phase == BunkerMatch.Phase.Preview && me != null);
-            if (match.phase == BunkerMatch.Phase.Preview) countdown.text = Mathf.CeilToInt(match.PreviewLeft).ToString();
+            bool before = match.phase == BunkerMatch.Phase.Preview;
+            preview.gameObject.SetActive(me != null && (before || (mapOpen && match.phase == BunkerMatch.Phase.Playing)));
+            countdown.gameObject.SetActive(before);
+            previewTitle.text = before ? "MEMORISE THE MAP" : "MAP  (tap anywhere to close)";
+            if (before) countdown.text = Mathf.CeilToInt(match.PreviewLeft).ToString();
+            if (me != null) MiniMap();
             if (match.phase == BunkerMatch.Phase.Over && results == null && me != null) BuildResults();
             if (hud == null && me != null) hud = FindAnyObjectByType<Hud>();
             Labels();

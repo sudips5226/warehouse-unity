@@ -23,6 +23,7 @@ public class Soldier : MonoBehaviour
     [HideInInspector] public float aimYaw;        // degrees, world
     [HideInInspector] public float aimPitch;      // degrees, up is positive
     [HideInInspector] public bool wantSprint, wantFire, wantAim, wantJump;
+    [HideInInspector] public bool wantWalk;       // walk, however far the stick is pushed
     [HideInInspector] public Vector3 aimPoint;    // what the shots fly to
     [HideInInspector] public bool hasAimPoint;
     [HideInInspector] public int leanTarget;      // peeking: -1 left, 0 straight, 1 right
@@ -41,7 +42,7 @@ public class Soldier : MonoBehaviour
     // ---- bunker extras (battle royale) ----
     public bool noRespawn;                 // dead stays dead
     public int grenades = -1;              // -1 = as many as you like
-    public Light torch;                    // a light on the rifle
+    public Light torch;                    // a head torch (PlaceTorch keeps it on the head, shining where the head looks)
     public bool torchOn;
     public float speedScale = 1f;          // wading through water slows you
     [HideInInspector] public float inGasUntil;
@@ -87,6 +88,8 @@ public class Soldier : MonoBehaviour
     // speeds that match the Mixamo moves, so feet don't slide (measured from the clips)
     public const float WalkSpeed = 1.77f, RunSpeed = 4.42f, SprintSpeed = 6.63f;
     public const float CrouchSpeed = 1.88f, ProneForward = 0.22f, ProneBack = 0.41f;
+    /// Running free, the arms swing at this share of the legs' pace (1 = in step with the legs).
+    public const float ArmSwing = 0.67f;
     const float Gravity = 20f, JumpSpeed = 5.2f;
     public const int MagSize = 30;
     const float ShotInterval = 0.09f, ReloadTime = 2.2f;
@@ -123,6 +126,8 @@ public class Soldier : MonoBehaviour
     static readonly int DeathIndexP = Animator.StringToHash("DeathIndex"), ReloadP = Animator.StringToHash("Reload");
     static readonly int ThrowP = Animator.StringToHash("Throw"), HitP = Animator.StringToHash("Hit");
     static readonly int CombatP = Animator.StringToHash("Combat"), SpeedP = Animator.StringToHash("Speed"), PaceP = Animator.StringToHash("Pace");
+    static readonly int ArmPaceP = Animator.StringToHash("ArmPace");
+    int armsLayer = -1;           // the slower arm swing (SoldierBuilder), -1 if the controller hasn't got it
 
     public bool InCombat => Time.time < combatUntil;
     public Vector3 Eye => transform.position + Vector3.up * EyeHeight + transform.right * (lean * T.peekShift);
@@ -152,6 +157,7 @@ public class Soldier : MonoBehaviour
         var relay = anim.gameObject.GetComponent<SoldierIK>();
         if (relay == null) relay = anim.gameObject.AddComponent<SoldierIK>();
         relay.owner = this;
+        armsLayer = anim.GetLayerIndex("Arms");
         anim.applyRootMotion = false;
         anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
     }
@@ -186,7 +192,7 @@ public class Soldier : MonoBehaviour
         if (Prone) top = moveInput.y >= 0 ? ProneForward : ProneBack;
         else if (Crouched) top = CrouchSpeed;
         else if (sprinting) top = SprintSpeed;
-        else top = stick < 0.55f ? WalkSpeed : RunSpeed;
+        else top = (stick < 0.55f || wantWalk) ? WalkSpeed : RunSpeed;
         if (wantAim && !Prone) top = Mathf.Min(top, Crouched ? CrouchSpeed : WalkSpeed);
         // wading slows you; below 10% health you limp: a little slower, with an uneven stride
         top *= speedScale;
@@ -257,6 +263,8 @@ public class Soldier : MonoBehaviour
         anim.SetBool(ProneP, Prone);
         anim.SetBool(GroundedP, cc.isGrounded || vy > -3f && vy < 0f);
         anim.speed = StrideFor(velocity.magnitude);
+        // running free the animated arms carry the rifle: they swing slower than the legs (the arms layer)
+        if (armsLayer >= 0) anim.SetLayerWeight(armsLayer, lowered * ikWeight * T.runningArmsCarry);
     }
 
     /// Free running (out of a fight): the body turns to run the way it's going and plays the forward moves,
@@ -286,6 +294,7 @@ public class Soldier : MonoBehaviour
         else clipSpeed = SprintSpeed;
         float pace = speed > 0.3f ? Mathf.Clamp(speed / clipSpeed, 0.6f, 1.6f) : 1f;
         anim.SetFloat(PaceP, free ? pace : 1f);
+        anim.SetFloat(ArmPaceP, free ? pace * ArmSwing : 1f);
     }
 
     /// What the soldier is doing, in words, for the practice ground (so you can say which move looks wrong).
@@ -548,6 +557,21 @@ public class Soldier : MonoBehaviour
         PlaceGun();
         ApplyCrouchLean();
         ApplyLean();
+        PlaceTorch();
+    }
+
+    /// The torch sits on the helmet, a little above and in front of the eyes, and shines where the head looks:
+    /// along the aim in a fight, ahead the way the body faces when running free.
+    public void PlaceTorch()
+    {
+        if (torch == null) return;
+        if (head == null) head = anim.GetBoneTransform(HumanBodyBones.Head);
+        Vector3 lookL = Vector3.Slerp(AimDirLocal(), Quaternion.Euler(-Mathf.Clamp(aimPitch, -60f, 60f) * 0.3f, 0, 0) * Vector3.forward, freeLook).normalized;
+        Vector3 look = transform.TransformDirection(lookL);
+        Vector3 top = head != null ? head.position : transform.position + Vector3.up * EyeHeight;
+        Vector3 flat = Vector3.ProjectOnPlane(look, Vector3.up);
+        if (flat.sqrMagnitude < 1e-4f) flat = transform.forward;
+        torch.transform.SetPositionAndRotation(top + Vector3.up * 0.14f + flat.normalized * 0.1f, Quaternion.LookRotation(look, Vector3.up));
     }
 
     float CrouchLeanFor(float speed) => (Crouched && !Prone && !Dead) ? (speed > 0.4f ? T.crouchLeanMoving : T.crouchLeanStill) : 0f;
@@ -675,6 +699,7 @@ public class Soldier : MonoBehaviour
         lean = leanTo;
         crouchLean = CrouchLeanFor(local.magnitude);
         SetMoveParams(local, lowRifle > 0.5f && !crouch && !prone, 0f);
+        if (armsLayer >= 0) anim.SetLayerWeight(armsLayer, trigger == null ? lowered * T.runningArmsCarry : 0f);
         float t = 0f;
         bool fired = false;
         while (t < seconds)

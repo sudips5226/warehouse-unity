@@ -481,6 +481,7 @@ public static class SoldierBuilder
         ac.AddParameter("Combat", AnimatorControllerParameterType.Bool);
         ac.AddParameter("Speed", AnimatorControllerParameterType.Float);
         ac.AddParameter("Pace", AnimatorControllerParameterType.Float);
+        ac.AddParameter("ArmPace", AnimatorControllerParameterType.Float);
         ac.AddParameter("Dead", AnimatorControllerParameterType.Bool);
         ac.AddParameter("DeathIndex", AnimatorControllerParameterType.Int);
         ac.AddParameter("Reload", AnimatorControllerParameterType.Trigger);
@@ -490,7 +491,7 @@ public static class SoldierBuilder
         foreach (var p in ps)
         {
             if (p.name == "Grounded" || p.name == "Combat") p.defaultBool = true;
-            if (p.name == "Pace") p.defaultFloat = 1f;
+            if (p.name == "Pace" || p.name == "ArmPace") p.defaultFloat = 1f;
         }
         ac.parameters = ps;
 
@@ -548,6 +549,32 @@ public static class SoldierBuilder
             t.duration = 0.1f;
             t.hasExitTime = false;
         }
+
+        // ---- arms layer: running free, the arms swing slower than the legs (Sudip: the hands swing a little fast) ----
+        // the same free-run moves, arms and fingers only, played at "ArmPace" (the legs' pace x Soldier.ArmSwing).
+        // The soldier turns this layer up only while the running arms carry the rifle; otherwise the hands hold it up (IK).
+        var armMask = new AvatarMask { name = "Arms" };
+        for (int i = 0; i < (int)AvatarMaskBodyPart.LastBodyPart; i++) armMask.SetHumanoidBodyPartActive((AvatarMaskBodyPart)i, false);
+        foreach (var part in new[] { AvatarMaskBodyPart.LeftArm, AvatarMaskBodyPart.RightArm, AvatarMaskBodyPart.LeftFingers, AvatarMaskBodyPart.RightFingers })
+            armMask.SetHumanoidBodyPartActive(part, true);
+        AssetDatabase.CreateAsset(armMask, Out + "Arms.mask");
+        var arms = new AnimatorControllerLayer
+        {
+            name = "Arms",
+            defaultWeight = 0f,
+            avatarMask = armMask,
+            blendingMode = AnimatorLayerBlendingMode.Override,
+            stateMachine = new AnimatorStateMachine { name = "Arms" },
+        };
+        AssetDatabase.AddObjectToAsset(arms.stateMachine, ac);
+        ac.AddLayer(arms);
+        var armRun = arms.stateMachine.AddState("Free run arms", new Vector3(300, 0));
+        var armTree = FreeRun(ac);
+        armTree.name = "Free run arms";
+        armRun.motion = armTree;
+        armRun.speedParameterActive = true;
+        armRun.speedParameter = "ArmPace";
+        arms.stateMachine.defaultState = armRun;
 
         // ---- upper body layer: reloading, throwing, flinching ----
         var mask = new AvatarMask { name = "UpperBody" };
