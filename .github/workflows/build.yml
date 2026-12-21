@@ -160,17 +160,20 @@ jobs:
           path: build.log
           retention-days: 3
 
+      # main publishes the latest release; the movement branch publishes a pre-release to try (main's stays latest)
       - name: Publish release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/movement'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: unity-build-${{ github.run_number }}
-          name: Warehouse U (Unity build ${{ github.run_number }})
+          tag_name: unity-build-${{ github.run_number }}${{ github.ref != 'refs/heads/main' && format('-{0}', github.ref_name) || '' }}
+          target_commitish: ${{ github.sha }}
+          name: Warehouse U (Unity build ${{ github.run_number }}${{ github.ref != 'refs/heads/main' && format(', {0} branch', github.ref_name) || '' }})
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
           body: |
             Unsigned iPhone build of the Unity trial. Download **WarehouseUnity-unsigned.ipa** below and
             install it with Sideloadly, the same way as the Godot build.
           files: WarehouseUnity-unsigned.ipa
-          make_latest: true
+          make_latest: ${{ github.ref == 'refs/heads/main' }}
 
       # artifacts of private repos count against the account's small storage allowance
       - name: Delete the Xcode project artifact
