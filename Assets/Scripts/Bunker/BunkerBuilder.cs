@@ -344,6 +344,15 @@ namespace Bunker
                 mk.Span(kit.stairs, a, b, 2f);
                 // a steel nosing on each step
                 mk.Span(kit.steel, new Vector3(s.dir > 0 ? a.x : b.x - 0.05f, b.y - 0.03f, a.z), new Vector3(s.dir > 0 ? a.x + 0.05f : b.x, b.y + 0.005f, b.z), 1f);
+                // the step's top for the feet only (SoldierLegs): a thin trigger on its own layer that only the foot rays
+                // see; the capsule walks the smooth ramp below, and bullets, eyes and the camera ignore triggers
+                var top = new GameObject("step top");
+                top.layer = SoldierLegs.FootLayer;
+                top.transform.SetParent(solids, false);
+                top.transform.SetPositionAndRotation(new Vector3((a.x + b.x) * 0.5f, b.y - 0.025f, (a.z + b.z) * 0.5f), Quaternion.identity);
+                var stepTop = top.AddComponent<BoxCollider>();
+                stepTop.isTrigger = true;
+                stepTop.size = new Vector3(Mathf.Abs(b.x - a.x), 0.05f, Mathf.Abs(b.z - a.z));
             }
             // walk on a smooth slope (feet don't catch on the steps), solid underneath
             Vector3 lowP = BunkerWorld.At(s.bottom, x0, 0, 0), highP = BunkerWorld.At(s.bottom, x1, 0, H);

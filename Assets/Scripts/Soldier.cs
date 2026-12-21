@@ -15,6 +15,7 @@ public class Soldier : MonoBehaviour
     public float turnClipLength;        // the turn-on-the-spot moves' length (s); 0 = no such moves, the body just swings round
     public float crouchTurnClipLength;
     public float freeWalkClipSpeed, freeRunClipSpeed;   // running free: the walk and run moves' own speeds (m/s) if not Mixamo's (0 = Mixamo's)
+    public Vector3[] soles;             // the soles under the heels and balls of the feet, measured by the builder (SoldierLegs)
 
     // ---- who ----
     public int team;
@@ -176,13 +177,20 @@ public class Soldier : MonoBehaviour
     Vector3 lastVelocity;
     Transform hips;
 
+    // the legs: feet on the real ground, held where they land, hips down or up to reach (SoldierLegs)
+    SoldierLegs legs;
+    public SoldierLegs Legs => legs;
+    bool posedNow;                // the Animator posed the body this frame (LateUpdate may bend it further)
+    Vector3 hipsAfter;            // where LateUpdate left the hips: still there next frame = the Animator didn't pose the body
+
     public bool InCombat => Time.time < combatUntil;
     /// Keep fighting (body on the aim, 8-way moves) for at least this long, as a shot would; the movement lab uses it.
     public void StayInFight(float seconds) => combatUntil = Mathf.Max(combatUntil, Time.time + seconds);
     /// The Animator posed the bones this frame (it skips that for soldiers off screen): only then may the
     /// script bend them further, or the bends would pile up frame after frame.
-    bool Posed => anim.cullingMode == AnimatorCullingMode.AlwaysAnimate ||
-                  (bodyRenderers != null && bodyRenderers.Length > 0 && bodyRenderers[0] != null && bodyRenderers[0].isVisible);
+    bool Posed => (anim.cullingMode == AnimatorCullingMode.AlwaysAnimate ||
+                   (bodyRenderers != null && bodyRenderers.Length > 0 && bodyRenderers[0] != null && bodyRenderers[0].isVisible))
+                  && (hips == null || hips.localPosition != hipsAfter);
     public Vector3 Eye => transform.position + Vector3.up * EyeHeight + transform.right * (lean * T.peekShift);
     public float Lean => lean;
     public float EyeHeight => Prone ? 0.45f : Crouched ? 1.15f : 1.6f;
@@ -213,6 +221,7 @@ public class Soldier : MonoBehaviour
         if (relay == null) relay = anim.gameObject.AddComponent<SoldierIK>();
         relay.owner = this;
         armsLayer = anim.GetLayerIndex("Arms");
+        legs = new SoldierLegs(transform, anim, soles);
         anim.applyRootMotion = false;
         anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
     }
@@ -298,7 +307,18 @@ public class Soldier : MonoBehaviour
         }
         else vy -= Gravity * dt;
         wantJump = false;
+        bool wasGrounded = cc.isGrounded;
         cc.Move((velocity + Vector3.up * vy) * dt);
+        // down stairs and slopes the capsule would leave the ground for a moment at every bump (the jump pose
+        // flickered on): hold it onto ground that is within a step below
+        if (wasGrounded && !cc.isGrounded && vy <= 0f && dt > 0f)
+        {
+            float r = cc.radius * 0.9f;
+            Vector3 o = transform.position + Vector3.up * (r + 0.05f);
+            if (Physics.SphereCast(o, r, Vector3.down, out var below, cc.stepOffset + 0.05f, ~0, QueryTriggerInteraction.Ignore)
+                && below.normal.y > 0.5f && !(below.collider is CharacterController))
+                cc.Move(Vector3.down * below.distance);
+        }
 
         // shooting and reloading
         if (reloadLeft > 0f)
@@ -653,6 +673,7 @@ public class Soldier : MonoBehaviour
         bodyYaw = aimYaw = bodyAimYaw = spawnYaw;
         lastAimYaw = lastBodyYaw = spawnYaw;
         turnT = -1f; turnPace = 1f; bank = tiltFwd = 0f; lastVelocity = Vector3.zero;
+        legs?.Reset();
         aimPitch = bodyAimPitch = 0;
         burstShot = 0; botKick = recoilPending = Vector2.zero;
         ResizeCapsule();
@@ -735,15 +756,31 @@ public class Soldier : MonoBehaviour
 
     void LateUpdate()
     {
+        float dt = Application.isPlaying ? Time.deltaTime : 1f / 30f;
+        posedNow = Posed;
         if (rUpperArm != null)
             shoulderLocal = Vector3.Lerp(shoulderLocal, transform.InverseTransformPoint(rUpperArm.position), 0.5f);
         if (gun == null || rHand == null) return;
         PlaceGun();
+        bool legsOn = legs != null && legs.Ok && posedNow;
+        if (legsOn)
+        {
+            // feet on the real ground and held where they land; the hips (and the rifle with them) go down or up to reach
+            bool stand = velocity.sqrMagnitude < 0.09f && turnT < 0f;
+            float lift = legs.Prepare(dt, LegsWanted, cc.isGrounded, stand, velocity, Crouched ? 1 : 0);
+            if (lift != 0f) gun.position += Vector3.up * lift;
+        }
+        else legs?.Reset();
         ApplyBodyTilt();
         ApplyCrouchLean();
         ApplyLean();
+        if (legsOn) legs.Solve();
         PlaceTorch();
+        if (hips != null) hipsAfter = hips.localPosition;
     }
+
+    /// How much the legs plant the feet: not lying down or getting down or up (the crawl drags them), not dead.
+    float LegsWanted => (Dead || Prone || Time.time < proneSwitch) ? 0f : T.footPlanting;
 
     /// The torch sits on the helmet, a little above and in front of the eyes, and shines where the head looks:
     /// along the aim in a fight, ahead the way the body faces when running free.
@@ -765,7 +802,7 @@ public class Soldier : MonoBehaviour
     {
         if (hips == null || Dead || (Mathf.Abs(bank) < 0.05f && Mathf.Abs(tiltFwd) < 0.05f)) return;
         // off screen the Animator stops posing the bones (CullUpdateTransforms), so the tilt would pile up
-        if (!Posed) return;
+        if (!posedNow) return;
         Transform carrier = chestTop != null ? chestTop : hips;
         Matrix4x4 before = carrier.localToWorldMatrix;
         Quaternion r = Quaternion.AngleAxis(-bank, transform.forward) * Quaternion.AngleAxis(tiltFwd, transform.right);
@@ -806,7 +843,7 @@ public class Soldier : MonoBehaviour
     /// the shoulders, arms and rifle move forward and down together and the rifle still points where you look.
     void ApplyCrouchLean()
     {
-        if (crouchLean < 0.5f || spineBones.Length < 2 || Dead) return;
+        if (crouchLean < 0.5f || spineBones.Length < 2 || Dead || !posedNow) return;
         Vector3 before = chestTop.position;
         Vector3 axis = transform.right;
         var bottom = spineBones[0];
@@ -819,7 +856,7 @@ public class Soldier : MonoBehaviour
     /// the hands stay on it. The head bends back a little so the eyes stay level-ish.
     void ApplyLean()
     {
-        if (Mathf.Abs(lean) < 0.001f || chestTop == null || Dead) return;
+        if (Mathf.Abs(lean) < 0.001f || chestTop == null || Dead || !posedNow) return;
         Matrix4x4 before = chestTop.localToWorldMatrix;
         Vector3 axis = transform.forward;
         float each = -lean * T.peekAngle / spineBones.Length;     // negative = towards the soldier's right

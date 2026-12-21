@@ -41,6 +41,10 @@ public static class SoldierBuilder
         steps = StepPhases(anim);
         MocapTrial(anim);
         foreach (var (x, lp, lr, ls) in saved) { x.localPosition = lp; x.localRotation = lr; x.localScale = ls; }
+        // the soles under the heels and balls of the feet, on the mesh in its rest pose (SoldierLegs stands them on the ground)
+        var soleLog = new System.Text.StringBuilder();
+        var soles = SoldierLegs.MeasureSoles(anim, body.GetComponentsInChildren<SkinnedMeshRenderer>(), root.transform.forward, soleLog);
+        Debug.Log("[Trial] soles: " + (soles == null ? "not found (guessed from the rest pose)" : soleLog.ToString().Replace("\n", "; ")));
         var controller = BuildController();
         anim.runtimeAnimatorController = controller;
         Debug.Log($"[Trial] soldier avatar: {(anim.avatar != null ? anim.avatar.name : "none")} human={anim.avatar != null && anim.avatar.isHuman} valid={anim.avatar != null && anim.avatar.isValid}");
@@ -79,6 +83,7 @@ public static class SoldierBuilder
         s.bodyRenderers = renderers.Cast<Renderer>().ToArray();
         s.freeWalkClipSpeed = mcoWalk != null && mcoRun != null ? ground["mco walk"] : 0f;
         s.freeRunClipSpeed = mcoWalk != null && mcoRun != null ? ground["mco run"] : 0f;
+        s.soles = soles;
         s.turnClipLength = TurnLength("turn 90 left", "turn 90 right");
         s.crouchTurnClipLength = TurnLength("crouching turn 90 left", "crouching turn 90 right");
         Debug.Log($"[Trial] turn on the spot: standing {s.turnClipLength:0.00}s, crouched {s.crouchTurnClipLength:0.00}s (0 = moves missing, the body just swings round)");

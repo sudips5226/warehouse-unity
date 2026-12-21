@@ -56,6 +56,10 @@ public class MoveTuning : ScriptableObject
     }
 #endif
 
+    [Header("Feet")]
+    [Tooltip("1 = feet stand on the real ground (steps too) and stay where they land, the hips dip so the legs reach; 0 = the moves' own feet, to compare")]
+    [Range(0, 1)] public float footPlanting = 1f;
+
     [Header("Weight (PUBG is snappy)")]
     [Tooltip("Seconds from standing to a full run")]
     [Range(0.05f, 1f)] public float speedUpTime = 0.25f;

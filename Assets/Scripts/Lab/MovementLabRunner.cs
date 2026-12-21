@@ -26,7 +26,7 @@ public class LabCase
 /// frames a second, and measures what the feet do: how far a planted foot slides, whether the legs pass through
 /// each other, how long starts, stops and turns take, how well the feet sit on the floor and the steps, and how
 /// fast the moves play compared with how they were recorded. Writes report.txt, summary.csv, one CSV per case,
-/// and a strip of pictures per case (top row from the soldier's side, bottom row from behind).
+/// and a strip of pictures per case (top row from behind, middle row from the soldier's side, bottom row a close-up of the feet).
 [DefaultExecutionOrder(-500)]
 public class MovementLabRunner : MonoBehaviour
 {
@@ -85,6 +85,9 @@ public class MovementLabRunner : MonoBehaviour
         public string clip;
         public bool inTransition;
         public float animSpeed;
+        public float low, pelvis;            // the legs: the move's own ground (m over the feet line) and how far the hips moved
+        public bool lHeld, rHeld;            // ...and whether they hold each foot where it landed
+        public float lWorstAlong, rWorstAlong, lFootX, lFootY, rFootX, rFootY;   // the foot's lowest point: how far along the foot; the ankle's x and height
     }
 
     // ------------------------------------------------------------------ set-up
@@ -355,7 +358,7 @@ public class MovementLabRunner : MonoBehaviour
         if (pictures)
         {
             if (strip != null) Destroy(strip);
-            strip = new Texture2D(Cols * TileW, 2 * TileH, TextureFormat.RGB24, false);
+            strip = new Texture2D(Cols * TileW, 3 * TileH, TextureFormat.RGB24, false);
         }
         Debug.Log($"[Lab] case {caseIndex + 1}/{cases.Count}: {cur.name} ({cur.about})");
     }
@@ -447,6 +450,7 @@ public class MovementLabRunner : MonoBehaviour
             rKnee = B(HumanBodyBones.RightLowerLeg).position, rAnkle = B(HumanBodyBones.RightFoot).position,
             animSpeed = a.speed,
         };
+        if (s.Legs != null) { f.low = s.Legs.Low; f.pelvis = s.Legs.Pelvis; f.lHeld = s.Legs.Planted(0); f.rHeld = s.Legs.Planted(1); }
         var lt = B(HumanBodyBones.LeftToes); var rt = B(HumanBodyBones.RightToes);
         f.lHeel = B(HumanBodyBones.LeftFoot).TransformPoint(heelLocal[0]);
         f.lBall = lt != null ? lt.TransformPoint(ballLocal[0]) : f.lAnkle;
@@ -461,12 +465,21 @@ public class MovementLabRunner : MonoBehaviour
             for (int k = 0; k < 2; k++)
             {
                 float m = float.MaxValue;
+                Vector3 worst = Vector3.zero;
                 foreach (int i in footVerts[k])
                 {
                     Vector3 v = skin.transform.TransformPoint(bakedVerts[i]);
-                    m = Mathf.Min(m, v.y - GroundY(v));
+                    float c = v.y - GroundY(v);
+                    if (c < m) { m = c; worst = v; }
                 }
-                if (k == 0) f.lClear = m; else f.rClear = m;
+                // where on the foot the lowest point is: along the foot from the ankle (m), and its height
+                var ankleT = B(k == 0 ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot);
+                var toesT = B(k == 0 ? HumanBodyBones.LeftToes : HumanBodyBones.RightToes);
+                Vector3 fdir = toesT != null ? toesT.position - ankleT.position : s.transform.forward;
+                fdir.y = 0f;
+                float along = fdir.sqrMagnitude > 1e-6f ? Vector3.Dot(worst - ankleT.position, fdir.normalized) : 0f;
+                if (k == 0) { f.lClear = m; f.lWorstAlong = along; f.lFootX = ankleT.position.x; f.lFootY = ankleT.position.y; }
+                else { f.rClear = m; f.rWorstAlong = along; f.rFootX = ankleT.position.x; f.rFootY = ankleT.position.y; }
             }
         }
         var st = a.GetCurrentAnimatorStateInfo(0);
@@ -487,8 +500,13 @@ public class MovementLabRunner : MonoBehaviour
         Vector3 side = cur.where == "flat" ? s.transform.right : Vector3.back;
         Vector3 back = cur.where == "flat" ? -s.transform.forward : (cur.where == "up" ? Vector3.left : Vector3.right);
         float h = s.Prone ? 0.35f : s.Crouched ? 0.6f : 0.85f;
+        // texture rows count from the bottom: 0 = feet close-up (bottom of the picture), 1 = side, 2 = behind (top)
+        Render(p + back * 3.2f + Vector3.up * (h + 0.35f), p + Vector3.up * (h - 0.15f), col, 2);
         Render(p + side * 3.6f + Vector3.up * (h + 0.15f), p + Vector3.up * h, col, 1);
-        Render(p + back * 3.2f + Vector3.up * (h + 0.35f), p + Vector3.up * (h - 0.15f), col, 0);
+        float footY = s.Legs != null ? Mathf.Min(s.anim.GetBoneTransform(HumanBodyBones.LeftFoot).position.y, s.anim.GetBoneTransform(HumanBodyBones.RightFoot).position.y) : p.y;
+        // on the stair, from higher up so the steps beside the feet don't hide them
+        float camUp = cur.where == "flat" ? 0.1f : 0.6f, camOut = cur.where == "flat" ? 1.5f : 2.0f;
+        Render(p + side * camOut + Vector3.up * (camUp + footY - p.y), p + Vector3.up * (0.12f + footY - p.y), col, 0);
     }
 
     void Render(Vector3 from, Vector3 at, int col, int row)
@@ -656,6 +674,8 @@ public class MovementLabRunner : MonoBehaviour
         int measured = frames.Count(f => f.t >= Warmup);
         sb.AppendLine("  main move on screen: " + string.Join(", ", use.OrderByDescending(kv => kv.Value).Take(6).Select(kv => $"{kv.Key} {100f * kv.Value / Math.Max(1, measured):0}%")));
         sb.AppendLine($"  planted-foot slide: {slipMean:0.0} cm a step on average, worst step {slipMax:0.0} cm, {slipRate:0.0} cm per second planted ({stances.Count} steps)");
+        foreach (var w in stances.OrderByDescending(x => x.slip).Take(3))
+            sb.AppendLine($"    slide {w.slip * 100f:0.0} cm: {(w.foot == 0 ? "left" : "right")} foot, {frames[w.from].t:0.000}-{frames[w.to].t:0.000} s");
         sb.AppendLine($"  planted foot over the ground: {clearMean:0.0} cm on average; floating >3 cm {floatPct:0}% of the time, sunk >1.5 cm {penPct:0}%; swinging foot through the floor/steps {swingPenPct:0}%");
         if (minGap == float.MaxValue) minGap = float.NaN;
         sb.AppendLine($"  legs: closest {minGap * 100f:0.0} cm, touching or through each other (<6 cm) {clipPct:0.0}% of frames, crossed over {crossPct:0}%");
@@ -667,7 +687,7 @@ public class MovementLabRunner : MonoBehaviour
             F(clipPct), F(minGap * 100f), F(crossPct), F(rMin, "0.00"), F(rMean, "0.00"), F(rMax, "0.00"), F(fastPct), F(slowPct), "\"" + ev.ToString().Replace("\"", "'") + "\""));
 
         // every frame, for a closer look
-        var csv = new StringBuilder("t,x,y,z,speed,body_yaw,aim_yaw,grounded,state,clip,norm,anim_speed,l_planted,r_planted,l_clear,r_clear,gap\n");
+        var csv = new StringBuilder("t,x,y,z,speed,body_yaw,aim_yaw,grounded,state,clip,norm,anim_speed,l_planted,r_planted,l_clear,r_clear,gap,legs_low,legs_pelvis,l_held,r_held,l_worst_along,r_worst_along,l_ankle_x,l_ankle_y,r_ankle_x,r_ankle_y\n");
         for (int i = 0; i < n; i++)
         {
             var f = frames[i];
@@ -675,7 +695,9 @@ public class MovementLabRunner : MonoBehaviour
             csv.AppendLine(string.Join(",", F(f.t, "0.000"), F(f.pos.x, "0.000"), F(f.pos.y, "0.000"), F(f.pos.z, "0.000"),
                 F(new Vector2(f.vel.x, f.vel.z).magnitude, "0.00"), F(f.bodyYaw, "0.0"), F(f.aimYaw, "0.0"), f.grounded ? "1" : "0",
                 StateName(f.state), f.clip ?? "", F(f.normTime, "0.000"), F(f.animSpeed, "0.00"),
-                (i > 0 && planted[0, i]) ? "1" : "0", (i > 0 && planted[1, i]) ? "1" : "0", F(f.lClear * 100f, "0.0"), F(f.rClear * 100f, "0.0"), F(gap * 100f, "0.0")));
+                (i > 0 && planted[0, i]) ? "1" : "0", (i > 0 && planted[1, i]) ? "1" : "0", F(f.lClear * 100f, "0.0"), F(f.rClear * 100f, "0.0"), F(gap * 100f, "0.0"),
+                F(f.low * 100f, "0.0"), F(f.pelvis * 100f, "0.0"), f.lHeld ? "1" : "0", f.rHeld ? "1" : "0",
+                F(f.lWorstAlong * 100f, "0"), F(f.rWorstAlong * 100f, "0"), F(f.lFootX, "0.000"), F(f.lFootY, "0.000"), F(f.rFootX, "0.000"), F(f.rFootY, "0.000")));
         }
         File.WriteAllText(Path.Combine(outDir, "cases", cur.name + ".csv"), csv.ToString());
     }
