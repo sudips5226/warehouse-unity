@@ -39,6 +39,7 @@ public static class SoldierBuilder
         var saved = body.GetComponentsInChildren<Transform>().Select(x => (x, x.localPosition, x.localRotation, x.localScale)).ToList();
         CheckClips(anim);
         steps = StepPhases(anim);
+        MocapTrial(anim);
         foreach (var (x, lp, lr, ls) in saved) { x.localPosition = lp; x.localRotation = lr; x.localScale = ls; }
         var controller = BuildController();
         anim.runtimeAnimatorController = controller;
@@ -76,6 +77,11 @@ public static class SoldierBuilder
         s.muzzle = muzzle;
         s.foregrip = foregrip;
         s.bodyRenderers = renderers.Cast<Renderer>().ToArray();
+        s.freeWalkClipSpeed = mcoWalk != null && mcoRun != null ? ground["mco walk"] : 0f;
+        s.freeRunClipSpeed = mcoWalk != null && mcoRun != null ? ground["mco run"] : 0f;
+        s.turnClipLength = TurnLength("turn 90 left", "turn 90 right");
+        s.crouchTurnClipLength = TurnLength("crouching turn 90 left", "crouching turn 90 right");
+        Debug.Log($"[Trial] turn on the spot: standing {s.turnClipLength:0.00}s, crouched {s.crouchTurnClipLength:0.00}s (0 = moves missing, the body just swings round)");
 
         var prefab = PrefabUtility.SaveAsPrefabAsset(root, Out + "Soldier.prefab");
         Object.DestroyImmediate(root);
@@ -363,6 +369,61 @@ public static class SoldierBuilder
         return result;
     }
 
+    // ------------------------------------------------------------------ MoCap Online trial
+
+    static AnimationClip mcoIdle, mcoWalk, mcoRun;
+
+    /// MoCap Online's demo moves (forward walk, forward jog, aiming idle), if the trial is on in Move tuning and
+    /// their files are in Assets/Art/AnimsMCO: measured like the Mixamo moves (where the left foot leads, and how
+    /// fast the steps go over the ground) so they blend in step and the feet stay planted. Running out of a
+    /// fight then uses them (FreeRun).
+    static void MocapTrial(Animator anim)
+    {
+        mcoIdle = mcoWalk = mcoRun = null;
+        if (!MoveTuning.I.tryMocapDemo) { Debug.Log("[Trial] MoCap Online trial: off (Move tuning)"); return; }
+        McoRig.Ensure();
+        var walk = McoRig.Clip("W2_Walk_Aim_F_Loop_IPC");
+        var run = McoRig.Clip("W2_Jog_Aim_F_Loop_IPC");
+        if (walk == null || run == null) { Debug.Log("[Trial] MoCap Online trial: moves not found in " + McoRig.Dir + ", using Mixamo's"); return; }
+        var lf = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+        var rf = anim.GetBoneTransform(HumanBodyBones.RightFoot);
+        if (lf == null || rf == null) return;
+        var mode = anim.cullingMode;
+        anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        bool ok = true;
+        foreach (var (key, clip) in new[] { ("mco walk", walk), ("mco run", run) })
+        {
+            const int n = 48;
+            var values = new float[n];
+            var lp = new Vector3[n]; var rp = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                Pose(anim, clip, clip.length * i / n);
+                Vector3 l = anim.transform.InverseTransformPoint(lf.position), r = anim.transform.InverseTransformPoint(rf.position);
+                lp[i] = l; rp[i] = r;
+                values[i] = Vector3.Dot(l - r, Vector3.forward);
+            }
+            float g = 0.5f * (GroundSpeed(lp, Vector3.forward, clip.length / n) + GroundSpeed(rp, Vector3.forward, clip.length / n));
+            float mean = values.Average(), re = 0, im = 0;
+            for (int i = 0; i < n; i++)
+            {
+                float ang = Mathf.PI * 2 * i / n;
+                re += (values[i] - mean) * Mathf.Cos(ang);
+                im += (values[i] - mean) * Mathf.Sin(ang);
+            }
+            float phase = Mathf.Repeat(Mathf.Atan2(im, re) / (Mathf.PI * 2), 1f);
+            steps[key] = phase;
+            if (g > 0.3f) ground[key] = g; else ok = false;
+            Debug.Log($"[Trial] MoCap Online {key}: {clip.name} {clip.length:0.00}s, left foot leads at {phase:0.00}, steps go {g:0.00} m/s");
+        }
+        anim.cullingMode = mode;
+        anim.Rebind();
+        if (!ok) { Debug.LogWarning("[Trial] MoCap Online trial: couldn't measure the steps (skeleton not set up?), using Mixamo's"); return; }
+        mcoWalk = walk; mcoRun = run;
+        mcoIdle = McoRig.Clip("W2_Stand_Aim_Idle_v2");
+        Debug.Log("[Trial] MoCap Online trial ON: running out of a fight uses their walk, jog" + (mcoIdle != null ? " and idle" : ""));
+    }
+
     /// Checks that the moves play in place: the hips should stay over the soldier through a run cycle.
     static void CheckClips(Animator anim)
     {
@@ -448,10 +509,14 @@ public static class SoldierBuilder
     {
         var t = new BlendTree { name = "Free run", blendType = BlendTreeType.Simple1D, blendParameter = "Speed", useAutomaticThresholds = false };
         AssetDatabase.AddObjectToAsset(t, ac);
-        var idle = Clip("idle aiming"); var walk = Clip("walk forward"); var sprint = Clip("sprint forward");
+        // the MoCap Online trial (MocapTrial) replaces Mixamo's moves here when it's on and its files are there
+        bool mco = mcoWalk != null && mcoRun != null;
+        var idle = mco && mcoIdle != null ? mcoIdle : Clip("idle aiming");
+        var walk = mco ? mcoWalk : Clip("walk forward");
+        var sprint = mco ? mcoRun : Clip("sprint forward");
         if (idle != null) t.AddChild(idle, 0f);
-        if (walk != null) { t.AddChild(walk, Soldier.WalkSpeed); Phase(t, "walk forward", Soldier.WalkSpeed); }
-        if (sprint != null) { t.AddChild(sprint, Soldier.RunSpeed); Phase(t, "sprint forward", Soldier.SprintSpeed); }
+        if (walk != null) { t.AddChild(walk, Soldier.WalkSpeed); Phase(t, mco ? "mco walk" : "walk forward", Soldier.WalkSpeed); }
+        if (sprint != null) { t.AddChild(sprint, Soldier.RunSpeed); Phase(t, mco ? "mco run" : "sprint forward", Soldier.SprintSpeed); }
         return t;
     }
 
@@ -496,11 +561,14 @@ public static class SoldierBuilder
         ac.AddParameter("Reload", AnimatorControllerParameterType.Trigger);
         ac.AddParameter("Throw", AnimatorControllerParameterType.Trigger);
         ac.AddParameter("Hit", AnimatorControllerParameterType.Trigger);
+        ac.AddParameter("Turn", AnimatorControllerParameterType.Int);          // turning on the spot: -1 left, 0 no, 1 right
+        ac.AddParameter("TurnPace", AnimatorControllerParameterType.Float);    // how fast the turn move plays
+        ac.AddParameter("Gait", AnimatorControllerParameterType.Float);        // walking/running/crawling moves sped up to the tuned speeds
         var ps = ac.parameters;
         foreach (var p in ps)
         {
             if (p.name == "Grounded" || p.name == "Combat") p.defaultBool = true;
-            if (p.name == "Pace" || p.name == "ArmPace") p.defaultFloat = 1f;
+            if (p.name == "Pace" || p.name == "ArmPace" || p.name == "TurnPace" || p.name == "Gait") p.defaultFloat = 1f;
         }
         ac.parameters = ps;
 
@@ -526,6 +594,12 @@ public static class SoldierBuilder
         var air = sm.AddState("In the air", new Vector3(50, 0));
         air.motion = Clip("jump loop");
         sm.defaultState = stand;
+        // the tuned speeds (MoveTuning): the moving moves play faster or slower by "Gait" (the free run's "Pace" includes it)
+        foreach (var st in new[] { stand, crouch, prone })
+        {
+            st.speedParameterActive = true;
+            st.speedParameter = "Gait";
+        }
 
         T(free, crouch, 0.2f, ("Crouch", true));
         T(free, toProne, 0.15f, ("Prone", true));
@@ -544,6 +618,34 @@ public static class SoldierBuilder
         T(stand, air, 0.12f, ("Grounded", false));
         T(crouch, air, 0.12f, ("Grounded", false));
         T(air, stand, 0.1f, ("Grounded", true));
+
+        // turning on the spot (standing still, the aim swung past the body): the feet step round while the
+        // Soldier turns the body over the same time. Only built when both moves of a pair are there.
+        if (TurnLength("turn 90 left", "turn 90 right") > 0f)
+        {
+            for (int dir = -1; dir <= 1; dir += 2)
+            {
+                var turn = TurnState(sm, dir < 0 ? "Turn left" : "Turn right", Clip(dir < 0 ? "turn 90 left" : "turn 90 right"), new Vector3(300, dir < 0 ? -120 : -200));
+                TurnInto(stand, turn, dir, false);
+                TurnInto(free, turn, dir, false);
+                TurnBack(turn, stand, dir);
+                T(turn, crouch, 0.2f, ("Crouch", true));
+                T(turn, toProne, 0.15f, ("Prone", true));
+                T(turn, air, 0.12f, ("Grounded", false));
+            }
+        }
+        if (TurnLength("crouching turn 90 left", "crouching turn 90 right") > 0f)
+        {
+            for (int dir = -1; dir <= 1; dir += 2)
+            {
+                var turn = TurnState(sm, dir < 0 ? "Crouched turn left" : "Crouched turn right", Clip(dir < 0 ? "crouching turn 90 left" : "crouching turn 90 right"), new Vector3(50, dir < 0 ? 240 : 320));
+                TurnInto(crouch, turn, dir, true);
+                TurnBack(turn, crouch, dir);
+                T(turn, stand, 0.2f, ("Crouch", false), ("Prone", false));
+                T(turn, toProne, 0.15f, ("Prone", true));
+                T(turn, air, 0.12f, ("Grounded", false));
+            }
+        }
 
         // deaths, from any state
         string[] deaths = { "death from the front", "death from the back", "death from right", "death crouching headshot front" };
@@ -646,6 +748,42 @@ public static class SoldierBuilder
         EditorUtility.SetDirty(ac);
         AssetDatabase.SaveAssets();
         return ac;
+    }
+
+    /// Length of a pair of turn moves (seconds), or 0 if either is missing.
+    static float TurnLength(string left, string right)
+    {
+        var l = Clip(left); var r = Clip(right);
+        return l != null && r != null ? 0.5f * (l.length + r.length) : 0f;
+    }
+
+    static AnimatorState TurnState(AnimatorStateMachine sm, string name, AnimationClip clip, Vector3 at)
+    {
+        var s = sm.AddState(name, at);
+        s.motion = clip;
+        s.speedParameterActive = true;
+        s.speedParameter = "TurnPace";
+        return s;
+    }
+
+    /// Into a turn when the Soldier says "Turn" = dir (and the soldier is crouched or not, to match).
+    static void TurnInto(AnimatorState from, AnimatorState turn, int dir, bool crouched)
+    {
+        var t = from.AddTransition(turn);
+        t.hasExitTime = false;
+        t.duration = 0.12f;
+        t.AddCondition(AnimatorConditionMode.Equals, dir, "Turn");
+        t.AddCondition(crouched ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0, "Crouch");
+        t.AddCondition(AnimatorConditionMode.IfNot, 0, "Prone");
+    }
+
+    /// Out of a turn as soon as the Soldier stops it (it finished, or the soldier started to move).
+    static void TurnBack(AnimatorState turn, AnimatorState to, int dir)
+    {
+        var t = turn.AddTransition(to);
+        t.hasExitTime = false;
+        t.duration = 0.15f;
+        t.AddCondition(AnimatorConditionMode.NotEqual, dir, "Turn");
     }
 
     static void T(AnimatorState from, AnimatorState to, float duration, params (string name, bool on)[] conds)

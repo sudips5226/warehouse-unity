@@ -22,7 +22,7 @@ public class ImportRules : AssetPostprocessor
     static readonly string[] OneShot = { "start", "stop", "to prone", "prone to", "turn", "firing", "reload" };
 
     // Bump this whenever the rules below change, so Unity imports the files again (also from a cached Library).
-    public override uint GetVersion() => 5;
+    public override uint GetVersion() => 7;
 
     void OnPreprocessModel()
     {
@@ -35,6 +35,30 @@ public class ImportRules : AssetPostprocessor
             mi.importAnimation = false;
             mi.materialImportMode = ModelImporterMaterialImportMode.None;
             mi.optimizeGameObjects = false;
+            return;
+        }
+        if (assetPath.StartsWith(McoRig.Dir))
+        {
+            // MoCap Online trial moves: MotusMan is their master skeleton (no move); the moves copy it (McoRig)
+            mi.animationType = ModelImporterAnimationType.Human;
+            mi.materialImportMode = ModelImporterMaterialImportMode.None;
+            mi.optimizeGameObjects = false;
+            mi.importBlendShapes = false;
+            mi.importCameras = false;
+            mi.importLights = false;
+            if (McoRig.IsRig(assetPath))
+            {
+                mi.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                mi.importAnimation = false;
+            }
+            else
+            {
+                if (!(mi.avatarSetup == ModelImporterAvatarSetup.CopyFromOther && mi.sourceAvatar != null))
+                    mi.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                mi.importAnimation = true;
+                mi.resampleCurves = true;
+                mi.animationCompression = ModelImporterAnimationCompression.Optimal;
+            }
             return;
         }
         if (!assetPath.StartsWith(Soldier) && !assetPath.StartsWith(Anims))
@@ -65,6 +89,29 @@ public class ImportRules : AssetPostprocessor
 
     void OnPreprocessAnimation()
     {
+        if (assetPath.StartsWith(McoRig.Dir) && !McoRig.IsRig(assetPath))
+        {
+            // MoCap Online's recommended settings: turn and height baked into the pose at their original
+            // values; the travel left out of the pose (root motion, which the game ignores; the script moves
+            // the soldier). Their looping moves have "Loop" or "Idle" in the name.
+            var mm = (ModelImporter)assetImporter;
+            var mname = System.IO.Path.GetFileNameWithoutExtension(assetPath);
+            bool mloop = mname.Contains("Loop") || mname.Contains("Idle");
+            var mclips = mm.defaultClipAnimations;
+            foreach (var c in mclips)
+            {
+                c.name = mname;
+                c.loopTime = mloop;
+                c.loopPose = mloop;
+                c.lockRootRotation = true;
+                c.keepOriginalOrientation = true;
+                c.lockRootHeightY = true;
+                c.keepOriginalPositionY = true;
+                c.lockRootPositionXZ = false;
+            }
+            mm.clipAnimations = mclips;
+            return;
+        }
         if (!assetPath.StartsWith(Anims))
             return;
         var mi = (ModelImporter)assetImporter;
@@ -78,7 +125,12 @@ public class ImportRules : AssetPostprocessor
             c.loopPose = loop;
             // The body's turn and height stay in the pose (height from the feet, so lying down puts the
             // body on the floor instead of half under it).
-            c.lockRootRotation = true;
+            // Turning on the spot is the exception: its turn is taken out of the pose (it becomes root motion,
+            // which the game ignores), so the hips keep facing ahead while the feet step round, and the
+            // script turns the soldier over the same time (Soldier.TurnOnSpot). Baked in, the body would
+            // swing 90 degrees and snap back when the move ends.
+            bool turnOnSpot = name.Contains("turn") && !name.StartsWith("prone");
+            c.lockRootRotation = !turnOnSpot;
             c.keepOriginalOrientation = true;
             c.lockRootHeightY = true;
             c.keepOriginalPositionY = false;

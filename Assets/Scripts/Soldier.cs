@@ -12,6 +12,9 @@ public class Soldier : MonoBehaviour
     public Transform muzzle;
     public Transform foregrip;      // where the left hand holds the rifle
     public Renderer[] bodyRenderers;
+    public float turnClipLength;        // the turn-on-the-spot moves' length (s); 0 = no such moves, the body just swings round
+    public float crouchTurnClipLength;
+    public float freeWalkClipSpeed, freeRunClipSpeed;   // running free: the walk and run moves' own speeds (m/s) if not Mixamo's (0 = Mixamo's)
 
     // ---- who ----
     public int team;
@@ -139,6 +142,7 @@ public class Soldier : MonoBehaviour
     Matrix4x4 gunInHand = Matrix4x4.identity;
     bool haveGunInHand;
     Pose gunPose;                 // rifle pose from the IK pass, in this soldier's space
+    bool haveGunPose;             // false until the IK pass has run once (an empty Pose has an invalid rotation)
     Transform rHand, rUpperArm, head;
     float kick;
     float lean;                   // -1..1, smoothed from leanTarget
@@ -155,8 +159,22 @@ public class Soldier : MonoBehaviour
     static readonly int DeathIndexP = Animator.StringToHash("DeathIndex"), ReloadP = Animator.StringToHash("Reload");
     static readonly int ThrowP = Animator.StringToHash("Throw"), HitP = Animator.StringToHash("Hit");
     static readonly int CombatP = Animator.StringToHash("Combat"), SpeedP = Animator.StringToHash("Speed"), PaceP = Animator.StringToHash("Pace");
-    static readonly int ArmPaceP = Animator.StringToHash("ArmPace");
+    static readonly int ArmPaceP = Animator.StringToHash("ArmPace"), GaitP = Animator.StringToHash("Gait");
+    float gait = 1f;              // how much faster than their own pace the moving moves play (PaceFor)
+    static readonly int TurnP = Animator.StringToHash("Turn"), TurnPaceP = Animator.StringToHash("TurnPace");
     int armsLayer = -1;           // the slower arm swing (SoldierBuilder), -1 if the controller hasn't got it
+
+    // turning on the spot: standing still, the chest twists after the aim; past a limit the feet step round
+    // (the Mixamo turn moves) while the body turns over the same time, smoothly from start to stop
+    float turnT = -1f;            // 0..1 through a turn, -1 = not turning
+    float turnFrom, turnAmount, turnDur, turnPace = 1f, turnCooldown;
+    float aimSteady, lastAimYaw;  // how long the aim has stayed put (s)
+    public bool TurningOnSpot => turnT >= 0f;
+
+    // leaning while running out of a fight: into turns, forward when speeding up, back when stopping
+    float bank, tiltFwd, lastBodyYaw;
+    Vector3 lastVelocity;
+    Transform hips;
 
     public bool InCombat => Time.time < combatUntil;
     public Vector3 Eye => transform.position + Vector3.up * EyeHeight + transform.right * (lean * T.peekShift);
@@ -175,6 +193,8 @@ public class Soldier : MonoBehaviour
         rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
         rUpperArm = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
         head = anim.GetBoneTransform(HumanBodyBones.Head);
+        hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+        lastAimYaw = lastBodyYaw = bodyYaw;
         var spine = new System.Collections.Generic.List<Transform>();
         foreach (var b in new[] { HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest })
         {
@@ -218,14 +238,15 @@ public class Soldier : MonoBehaviour
 
         bool sprinting = wantSprint && !Limping && !Crouched && !Prone && !InCombat && !Reloading && stick > 0.5f && moveInput.y > 0.6f * stick;
         float top;
-        if (Prone) top = moveInput.y >= 0 ? ProneForward : ProneBack;
-        else if (Crouched) top = CrouchSpeed;
-        else if (sprinting) top = SprintSpeed;
-        else top = (stick < 0.55f || wantWalk) ? WalkSpeed : RunSpeed;
-        if (wantAim && !Prone) top = Mathf.Min(top, Crouched ? CrouchSpeed : WalkSpeed);
-        // natural pace: facing the aim, sideways and backwards steps carry the soldier at their own speed
+        // the tuned speeds (Move tuning sliders, PUBG-like); the moves are played faster to match (PaceFor)
+        if (Prone) top = (moveInput.y >= 0 ? ProneForward : ProneBack) * (T.proneSpeed / ProneForward);
+        else if (Crouched) top = T.crouchSpeed;
+        else if (sprinting) top = T.sprintSpeed;
+        else top = (stick < 0.55f || wantWalk) ? T.walkSpeed : T.runSpeed;
+        if (wantAim && !Prone) top = Mathf.Min(top, Crouched ? T.crouchSpeed : T.walkSpeed);
+        // facing the aim, sideways and backwards steps carry the soldier at their own share of the speed
         if (!Prone && (InCombat || wantAim || Crouched) && !sprinting)
-            top *= DirFactor(Crouched ? CrouchDirs : top > WalkSpeed + 0.1f ? RunDirs : WalkDirs, moveInput);
+            top *= DirFactor(Crouched ? CrouchDirs : top > T.walkSpeed + 0.1f ? RunDirs : WalkDirs, moveInput);
         // wading slows you; below 10% health you limp: a little slower, with an uneven stride
         top *= speedScale;
         if (Limping) top *= 0.8f * (0.8f + 0.2f * Mathf.Abs(Mathf.Sin(Time.time * 5.5f)));
@@ -235,15 +256,28 @@ public class Soldier : MonoBehaviour
 
         Vector3 target = wish * top * Mathf.Clamp01(stick * 1.6f);
         // weight: about half a second to get up to a run, a little less to stop
-        float accel = !cc.isGrounded ? 3f : target.sqrMagnitude > velocity.sqrMagnitude ? 9f : 12f;
+        // weight: the Move tuning sliders say how long it takes to get up to a run and to stop from one
+        float accel = !cc.isGrounded ? 3f : target.sqrMagnitude > velocity.sqrMagnitude
+            ? T.runSpeed / Mathf.Max(0.05f, T.speedUpTime) : T.runSpeed / Mathf.Max(0.05f, T.stopTime);
         velocity = Vector3.MoveTowards(velocity, target, accel * dt);
 
-        // facing: in a fight the body faces the aim; otherwise it turns to run the way it's going
-        float wantYaw = bodyYaw;
-        if (InCombat || Prone || wantAim) wantYaw = aimYaw;
-        else if (velocity.sqrMagnitude > 0.3f) wantYaw = Mathf.Atan2(velocity.x, velocity.z) * Mathf.Rad2Deg;
-        float turnRate = Prone ? 90f : 540f;
-        bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, wantYaw, turnRate * dt);
+        // facing. Standing still: the chest twists after the aim and the feet step round past a limit (turning
+        // on the spot). Moving: in a fight the body faces the aim; otherwise it turns to run the way it's going.
+        float aimRate = Mathf.Abs(Mathf.DeltaAngle(lastAimYaw, aimYaw)) / Mathf.Max(dt, 1e-4f);
+        aimSteady = aimRate < 20f ? aimSteady + dt : 0f;
+        lastAimYaw = aimYaw;
+        float turnLen = Crouched ? crouchTurnClipLength : turnClipLength;
+        bool still = cc.isGrounded && !Prone && Time.time >= proneSwitch && target.sqrMagnitude < 0.01f && velocity.sqrMagnitude < 0.09f;
+        if (still && turnLen > 0f) TurnOnSpot(dt, turnLen);
+        else
+        {
+            turnT = -1f;
+            float wantYaw = bodyYaw;
+            if (InCombat || Prone || wantAim) wantYaw = aimYaw;
+            else if (velocity.sqrMagnitude > 0.3f) wantYaw = Mathf.Atan2(velocity.x, velocity.z) * Mathf.Rad2Deg;
+            float turnRate = Prone ? 90f : 540f;
+            bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, wantYaw, turnRate * dt);
+        }
         transform.rotation = Quaternion.Euler(0, bodyYaw, 0);
 
         // jumping and falling
@@ -295,14 +329,90 @@ public class Soldier : MonoBehaviour
         crouchLean = Mathf.MoveTowards(crouchLean, CrouchLeanFor(velocity.magnitude), dt * 60f);
 
         // animation: the move in the soldier's own frame, in metres a second (the blend trees use the clip speeds)
-        Vector3 local = Quaternion.Euler(0, -bodyYaw, 0) * velocity;
+        // the blend trees pick moves by the speeds their own steps go at, so they're told the speed divided by
+        // the pace, and the moves play at that pace (Gait): same steps, quicker, feet still planted
+        gait = PaceFor(velocity.magnitude);
+        Vector3 local = Quaternion.Euler(0, -bodyYaw, 0) * velocity / gait;
         SetMoveParams(local, !(InCombat || wantAim || Crouched || Prone), dt);
+        anim.SetFloat(GaitP, gait);
         anim.SetBool(CrouchP, Crouched);
         anim.SetBool(ProneP, Prone);
         anim.SetBool(GroundedP, cc.isGrounded || vy > -3f && vy < 0f);
         anim.speed = StrideFor(velocity.magnitude);
         // running free the animated arms carry the rifle: they swing slower than the legs (the arms layer)
         if (armsLayer >= 0) anim.SetLayerWeight(armsLayer, lowered * ikWeight * T.runningArmsCarry);
+        anim.SetInteger(TurnP, turnT >= 0f ? (turnAmount < 0f ? -1 : 1) : 0);
+        anim.SetFloat(TurnPaceP, turnPace);
+        RunLean(dt);
+    }
+
+    /// Standing still. The aim can swing a little past the body (the chest twists and the rifle follows);
+    /// past the limit, or in a fight once the aim has stayed put, the feet step round and the body turns to
+    /// face the aim, starting and stopping smoothly over the turn move's own time. A fast swipe drags the
+    /// body round at once (the steps play faster) so the rifle never points too far off the chest.
+    void TurnOnSpot(float dt, float clipLen)
+    {
+        bool fight = InCombat || wantAim;
+        float off = Mathf.DeltaAngle(bodyYaw, aimYaw);
+        float start = Crouched ? T.crouchTurnStart : fight ? T.turnStart : T.turnStartRelaxed;
+        turnCooldown -= dt;
+        if (turnT < 0f && turnCooldown <= 0f)
+        {
+            bool settle = fight && Mathf.Abs(off) > T.settleAngle && aimSteady > T.settleAfter;
+            if (Mathf.Abs(off) > start || settle) BeginTurn(off, clipLen);
+        }
+        bool dragged = false;
+        if (turnT >= 0f)
+        {
+            turnT += dt / turnDur;
+            float k = Mathf.Clamp01(turnT);
+            k = k * k * (3f - 2f * k);                       // ease in and out
+            float along = turnFrom + turnAmount * k;
+            // only ever forward through the turn (a swipe may already have dragged the body further)
+            if (Mathf.DeltaAngle(bodyYaw, along) * turnAmount > 0f) bodyYaw = along;
+            if (turnT >= 1f) { turnT = -1f; turnCooldown = 0.15f; }
+        }
+        off = Mathf.DeltaAngle(bodyYaw, aimYaw);
+        if (Mathf.Abs(off) > T.turnMax)
+        {
+            if (turnT < 0f) BeginTurn(off, clipLen);
+            bodyYaw = aimYaw - Mathf.Sign(off) * T.turnMax;
+            dragged = true;
+        }
+        turnPace = turnT < 0f ? 1f : (clipLen / turnDur) * (dragged ? 1.6f : 1f);
+    }
+
+    void BeginTurn(float off, float clipLen)
+    {
+        turnFrom = bodyYaw;
+        turnAmount = Mathf.Clamp(off, -120f, 120f);
+        // the moves turn 90 degrees; smaller turns take a little less time, bigger ones a little more
+        turnDur = clipLen * Mathf.Clamp(Mathf.Abs(turnAmount) / 90f, 0.6f, 1.2f) / Mathf.Max(0.1f, T.turnSpeed);
+        turnT = 0f;
+    }
+
+    /// Running out of a fight, the whole body (from the feet up) leans into turns like a runner does, forward
+    /// as it speeds up and back as it stops. Worked out here, put on the bones in LateUpdate (ApplyBodyTilt).
+    void RunLean(float dt)
+    {
+        float yawRate = Mathf.DeltaAngle(lastBodyYaw, bodyYaw) / Mathf.Max(dt, 1e-4f);
+        lastBodyYaw = bodyYaw;
+        Vector3 accel = (velocity - lastVelocity) / Mathf.Max(dt, 1e-4f);
+        lastVelocity = velocity;
+        float speed = velocity.magnitude;
+        float wantBank = 0f, wantTilt = 0f;
+        bool free = !(InCombat || wantAim || Crouched || Prone) && cc.isGrounded && turnT < 0f;
+        if (free)
+        {
+            // sideways push of the turn (m/s2); a runner leans about half as far as the physics would say
+            float side = speed * yawRate * Mathf.Deg2Rad;
+            wantBank = Mathf.Clamp(Mathf.Atan2(side, 9.81f) * Mathf.Rad2Deg * 0.5f, -T.runBank, T.runBank);
+            Vector3 ahead = speed > 0.2f ? velocity / speed : transform.forward;
+            wantTilt = Mathf.Clamp(Vector3.Dot(accel, ahead) / 9f, -1f, 1f) * T.accelLean;
+        }
+        float f = 1f - Mathf.Exp(-8f * dt);
+        bank = Mathf.Lerp(bank, wantBank, f);
+        tiltFwd = Mathf.Lerp(tiltFwd, wantTilt, f);
     }
 
     /// Free running (out of a fight): the body turns to run the way it's going and plays the forward moves,
@@ -326,13 +436,15 @@ public class Soldier : MonoBehaviour
         }
         anim.SetBool(CombatP, !free);
         // the free-run tree: idle at 0, walk at WalkSpeed, sprint clip from RunSpeed; play the clips at the pace that keeps the feet planted
+        float walkClip = freeWalkClipSpeed > 0.1f ? freeWalkClipSpeed : WalkSpeed;     // other moves (MoCap Online trial) step at their own speeds
+        float runClip = freeRunClipSpeed > 0.1f ? freeRunClipSpeed : SprintSpeed;
         float clipSpeed;
-        if (speed <= WalkSpeed) clipSpeed = WalkSpeed;
-        else if (speed < RunSpeed) clipSpeed = Mathf.Lerp(WalkSpeed, SprintSpeed, (speed - WalkSpeed) / (RunSpeed - WalkSpeed));
-        else clipSpeed = SprintSpeed;
-        float pace = speed > 0.3f ? Mathf.Clamp(speed / clipSpeed, 0.6f, 1.6f) : 1f;
-        anim.SetFloat(PaceP, free ? pace : 1f);
-        anim.SetFloat(ArmPaceP, free ? pace * ArmSwing : 1f);
+        if (speed <= WalkSpeed) clipSpeed = walkClip;
+        else if (speed < RunSpeed) clipSpeed = Mathf.Lerp(walkClip, runClip, (speed - WalkSpeed) / (RunSpeed - WalkSpeed));
+        else clipSpeed = runClip;
+        float pace = speed > 0.3f ? Mathf.Clamp(speed / clipSpeed, 0.5f, 2.2f) : 1f;
+        anim.SetFloat(PaceP, (free ? pace : 1f) * gait);
+        anim.SetFloat(ArmPaceP, (free ? pace * ArmSwing : 1f) * gait);
     }
 
     /// What the soldier is doing, in words, for the practice ground (so you can say which move looks wrong).
@@ -342,7 +454,8 @@ public class Soldier : MonoBehaviour
         string posture = Prone ? (Time.time < proneSwitch ? "GETTING DOWN/UP" : "PRONE") : Crouched ? "CROUCHED" : !cc.isGrounded ? "IN THE AIR" : "STANDING";
         Vector3 local = Quaternion.Euler(0, -bodyYaw, 0) * velocity;
         float speed = new Vector2(local.x, local.z).magnitude;
-        string gait = speed < 0.3f ? "still" : Prone ? "crawl" : Crouched ? "crouch walk" : speed < 3f ? "walk" : speed < 5.5f ? "run" : "sprint";
+        string gaitName = speed < 0.3f ? "still" : Prone ? "crawl" : Crouched ? "crouch walk" : speed < (T.walkSpeed + T.runSpeed) * 0.5f ? "walk"
+                        : speed < (T.runSpeed + T.sprintSpeed) * 0.5f ? "run" : "sprint";
         string dir = "";
         if (speed >= 0.3f)
         {
@@ -352,9 +465,11 @@ public class Soldier : MonoBehaviour
         }
         bool free = !(InCombat || wantAim || Crouched || Prone);
         string mode = Prone || Crouched ? "" : free ? "  |  FREE (rifle down, body turns to run)" : "  |  FIGHT (faces aim, 8-way)";
-        string extra = (wantAim ? "  |  AIM" : "") + (Mathf.Abs(lean) > 0.05f ? (lean > 0 ? "  |  PEEK R" : "  |  PEEK L") : "")
+        string extra = (turnT >= 0f ? (turnAmount < 0f ? "  |  TURN L" : "  |  TURN R") : "")
+                     + (Mathf.Abs(bank) > 1f ? $"  |  LEAN {bank:0}" : "")
+                     + (wantAim ? "  |  AIM" : "") + (Mathf.Abs(lean) > 0.05f ? (lean > 0 ? "  |  PEEK R" : "  |  PEEK L") : "")
                      + (Reloading ? "  |  RELOAD" : "") + (throwLeft > 0f ? "  |  GRENADE" : "") + (wantFire ? "  |  FIRE" : "");
-        return $"{posture}  |  {gait}{dir}  {speed:0.0} m/s{mode}{extra}";
+        return $"{posture}  |  {gaitName}{dir}  {speed:0.0} m/s (steps x{gait:0.00}){mode}{extra}";
     }
 
     public void SetCrouch(bool on)
@@ -530,6 +645,8 @@ public class Soldier : MonoBehaviour
         velocity = Vector3.zero;
         transform.SetPositionAndRotation(spawnPos, Quaternion.Euler(0, spawnYaw, 0));
         bodyYaw = aimYaw = bodyAimYaw = spawnYaw;
+        lastAimYaw = lastBodyYaw = spawnYaw;
+        turnT = -1f; turnPace = 1f; bank = tiltFwd = 0f; lastVelocity = Vector3.zero;
         aimPitch = bodyAimPitch = 0;
         burstShot = 0; botKick = recoilPending = Vector2.zero;
         ResizeCapsule();
@@ -545,7 +662,8 @@ public class Soldier : MonoBehaviour
 
     Vector3 AimDirLocal()
     {
-        return Quaternion.Euler(-Mathf.Clamp(bodyAimPitch, -60f, 60f), Mathf.DeltaAngle(bodyYaw, bodyAimYaw), 0) * Vector3.forward;
+        // standing still the aim may be off the body (turning on the spot); the arms can only follow so far
+        return Quaternion.Euler(-Mathf.Clamp(bodyAimPitch, -60f, 60f), Mathf.Clamp(Mathf.DeltaAngle(bodyYaw, bodyAimYaw), -75f, 75f), 0) * Vector3.forward;
     }
 
     /// Called from the Animator's IK pass (SoldierIK sits next to the Animator).
@@ -581,6 +699,7 @@ public class Soldier : MonoBehaviour
         grip -= dir * kick * 0.04f;                                // recoil pushes the rifle back
         Quaternion rot = Quaternion.LookRotation(dir, up) * Quaternion.Euler(-kick * 4f, 0, 0);
         gunPose = new Pose(grip, rot);
+        haveGunPose = true;
 
         Vector3 gripW = root.TransformPoint(grip);
         Quaternion rotW = root.rotation * rot;
@@ -614,6 +733,7 @@ public class Soldier : MonoBehaviour
             shoulderLocal = Vector3.Lerp(shoulderLocal, transform.InverseTransformPoint(rUpperArm.position), 0.5f);
         if (gun == null || rHand == null) return;
         PlaceGun();
+        ApplyBodyTilt();
         ApplyCrouchLean();
         ApplyLean();
         PlaceTorch();
@@ -633,7 +753,38 @@ public class Soldier : MonoBehaviour
         torch.transform.SetPositionAndRotation(top + Vector3.up * 0.14f + flat.normalized * 0.1f, Quaternion.LookRotation(look, Vector3.up));
     }
 
+    /// The running lean (RunLean): the whole body, feet included, tips about the spot it stands on, and the
+    /// rifle goes along with the chest so the hands stay on it.
+    void ApplyBodyTilt()
+    {
+        if (hips == null || Dead || (Mathf.Abs(bank) < 0.05f && Mathf.Abs(tiltFwd) < 0.05f)) return;
+        // off screen the Animator stops posing the bones (CullUpdateTransforms), so the tilt would pile up
+        if (bodyRenderers != null && bodyRenderers.Length > 0 && bodyRenderers[0] != null && !bodyRenderers[0].isVisible) return;
+        Transform carrier = chestTop != null ? chestTop : hips;
+        Matrix4x4 before = carrier.localToWorldMatrix;
+        Quaternion r = Quaternion.AngleAxis(-bank, transform.forward) * Quaternion.AngleAxis(tiltFwd, transform.right);
+        Vector3 pivot = transform.position;
+        hips.SetPositionAndRotation(pivot + r * (hips.position - pivot), r * hips.rotation);
+        Matrix4x4 moved = carrier.localToWorldMatrix * before.inverse;
+        gun.SetPositionAndRotation(moved.MultiplyPoint3x4(gun.position), moved.rotation * gun.rotation);
+    }
+
     float CrouchLeanFor(float speed) => (Crouched && !Prone && !Dead) ? (speed > 0.4f ? T.crouchLeanMoving : T.crouchLeanStill) : 0f;
+
+    /// How much faster than their own pace the moves must play so their steps carry the soldier at this speed:
+    /// the tuned speeds (MoveTuning) against the speeds the moves' own steps go at (WalkSpeed... measured on
+    /// our soldier). Standing, it slides smoothly from the walk's ratio to the run's to the sprint's.
+    float PaceFor(float speed)
+    {
+        if (speed < 0.05f) return 1f;
+        if (Prone) return Mathf.Max(0.2f, T.proneSpeed / ProneForward);
+        if (Crouched) return Mathf.Max(0.2f, T.crouchSpeed / CrouchSpeed);
+        float own;                                    // the speed the moves' own steps would go at
+        if (speed <= T.walkSpeed) own = speed * WalkSpeed / T.walkSpeed;
+        else if (speed <= T.runSpeed) own = Mathf.Lerp(WalkSpeed, RunSpeed, (speed - T.walkSpeed) / Mathf.Max(0.01f, T.runSpeed - T.walkSpeed));
+        else own = Mathf.Lerp(RunSpeed, SprintSpeed, (speed - T.runSpeed) / Mathf.Max(0.01f, T.sprintSpeed - T.runSpeed));
+        return Mathf.Clamp(speed / Mathf.Max(0.05f, own), 0.2f, 4f);
+    }
 
     /// Playback speed of the moves for the way the soldier is moving (the stride sliders; 1 = feet match the ground).
     float StrideFor(float speed)
@@ -641,8 +792,8 @@ public class Soldier : MonoBehaviour
         if (Dead || speed < 0.3f) return 1f;
         if (Prone) return T.proneStride;
         if (Crouched) return T.crouchStride;
-        if (speed < (WalkSpeed + RunSpeed) * 0.5f) return T.walkStride;
-        return speed < (RunSpeed + SprintSpeed) * 0.5f ? T.runStride : T.sprintStride;
+        if (speed < (T.walkSpeed + T.runSpeed) * 0.5f) return T.walkStride;
+        return speed < (T.runSpeed + T.sprintSpeed) * 0.5f ? T.runStride : T.sprintStride;
     }
 
     /// Crouched: the lower back bends forward over the knees while the chest above it keeps its angle, so
@@ -674,12 +825,14 @@ public class Soldier : MonoBehaviour
 
     void PlaceGun()
     {
-        Matrix4x4 ikWorld = Matrix4x4.TRS(transform.TransformPoint(gunPose.position), transform.rotation * gunPose.rotation, Vector3.one);
         if (Dead)
         {
             if (haveGunInHand) Apply(rHand.localToWorldMatrix * gunInHand);
             return;
         }
+        // a soldier whose hands haven't been posed yet (off screen since the start): leave the rifle be
+        if (!haveGunPose) return;
+        Matrix4x4 ikWorld = Matrix4x4.TRS(transform.TransformPoint(gunPose.position), transform.rotation * gunPose.rotation, Vector3.one);
         Vector3 p; Quaternion q;
         if (ikWeight >= 0.999f || !haveGunInHand)
         {

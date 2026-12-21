@@ -61,7 +61,15 @@ public class PlayerDriver : MonoBehaviour
 #if UNITY_EDITOR || UNITY_STANDALONE
         var keys = new Vector2((Input.GetKey(KeyCode.D) ? 1 : 0) - (Input.GetKey(KeyCode.A) ? 1 : 0),
                                (Input.GetKey(KeyCode.W) ? 1 : 0) - (Input.GetKey(KeyCode.S) ? 1 : 0));
-        if (keys != Vector2.zero) stick = keys.normalized * (Input.GetKey(KeyCode.LeftShift) ? 1f : 0.9f);
+        // keyboard: W (A, S, D) walks, with Shift runs, with Left Alt sprints
+        bool keyWalk = false, keyRun = false, keySprint = false;
+        if (keys != Vector2.zero)
+        {
+            stick = keys.normalized;
+            keySprint = Input.GetKey(KeyCode.LeftAlt);
+            keyRun = !keySprint && Input.GetKey(KeyCode.LeftShift);
+            keyWalk = !keySprint && !keyRun;
+        }
         if (Input.GetKeyDown(KeyCode.C)) me.SetCrouch(!me.Crouched);
         if (Input.GetKeyDown(KeyCode.Z)) me.SetProne(!me.Prone);
         if (Input.GetKeyDown(KeyCode.R)) me.Reload();
@@ -72,6 +80,7 @@ public class PlayerDriver : MonoBehaviour
         bool mouseFire = Input.GetMouseButton(0);
 #else
         bool mouseFire = false;
+        bool keyWalk = false, keyRun = false, keySprint = false;
 #endif
         if (Game.I.Waiting && Game.I.bunker != null) { stick = Vector2.zero; mouseFire = false; }   // the map is up: stand still
         me.moveInput = stick;
@@ -81,8 +90,8 @@ public class PlayerDriver : MonoBehaviour
 #if UNITY_EDITOR || UNITY_STANDALONE
         walkKey = Input.GetKey(KeyCode.LeftControl);
 #endif
-        me.wantWalk = bunker && (hud.Walking || walkKey || stick.magnitude < 0.65f);
-        me.wantSprint = !(bunker && (hud.Walking || walkKey)) && (hud.Sprinting || stick.magnitude > 0.97f && stick.y > 0.85f);
+        me.wantWalk = keyWalk || (bunker && (hud.Walking || walkKey || (!keyRun && !keySprint && stick.magnitude < 0.65f)));
+        me.wantSprint = keySprint || (!keyWalk && !keyRun && !(bunker && (hud.Walking || walkKey)) && (hud.Sprinting || stick.magnitude > 0.97f && stick.y > 0.85f));
         me.wantFire = (hud.Firing || mouseFire) && !(Game.I.Waiting && Game.I.bunker != null);
         me.wantAim = hud.Aiming;
         me.aimYaw = yaw;

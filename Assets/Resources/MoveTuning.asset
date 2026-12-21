@@ -12,11 +12,19 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 331db9b11a354671b708aaa76b7f6bac, type: 3}
   m_Name: MoveTuning
   m_EditorClassIdentifier: 
-  crouchLeanMoving: 28
+  crouchLeanMoving: 48.9
   crouchLeanStill: 14
-  peekAngle: 28
+  peekAngle: 30.6
   peekShift: 0.42
-  walkStride: 1
+  walkSpeed: 1.65
+  runSpeed: 4.5
+  sprintSpeed: 6
+  crouchSpeed: 1.61
+  proneSpeed: 0.25
+  tryMocapDemo: 0
+  speedUpTime: 0.25
+  stopTime: 0.2
+  walkStride: 1.3
   runStride: 1
   sprintStride: 1
   crouchStride: 1
@@ -26,6 +34,15 @@ MonoBehaviour:
   gripFromShoulder: {x: -0.05, y: -0.06, z: 0.27}
   elbowPull: 0.6
   headTurnSpeed: 4
+  turnStart: 50
+  turnStartRelaxed: 80
+  crouchTurnStart: 45
+  turnMax: 90
+  settleAfter: 0.6
+  settleAngle: 20
+  turnSpeed: 1.8
+  runBank: 8
+  accelLean: 5
   cameraDistance: 1.6
   cameraRight: 0.3
   cameraAboveHead: 0.3

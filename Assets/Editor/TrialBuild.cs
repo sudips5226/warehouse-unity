@@ -21,19 +21,58 @@ public static class TrialBuild
 
     public static readonly string[] Scenes = { BunkerScene.ScenePath, ScenePath };
 
+    /// The Trial menu can't make the game while it's playing (Unity refuses): stop the game first, then carry
+    /// on by itself once it has stopped. True if it had to stop the game (the caller returns and runs again).
+    static bool StopPlayingFirst(Action then)
+    {
+        if (!EditorApplication.isPlayingOrWillChangePlaymode) return false;
+        void Stopped(PlayModeStateChange state)
+        {
+            if (state != PlayModeStateChange.EnteredEditMode) return;
+            EditorApplication.playModeStateChanged -= Stopped;
+            EditorApplication.delayCall += () => then();
+        }
+        EditorApplication.playModeStateChanged += Stopped;
+        Debug.Log("[Trial] stopping the game first, then making it again");
+        EditorApplication.ExitPlaymode();
+        return true;
+    }
+
+    static bool playAfter;     // start the game again once it's made (after the Move tuning moves switch)
+
+    /// Ticking or unticking "Try Mocap Demo" in Move tuning: stop the game if it's playing, make it again with
+    /// the other moves, and play again if it was playing.
+    [InitializeOnLoadMethod]
+    static void HookMocapSwitch()
+    {
+        MoveTuning.MocapSwitched = () => EditorApplication.delayCall += () =>
+        {
+            playAfter = EditorApplication.isPlayingOrWillChangePlaymode;
+            Debug.Log("[Trial] Move tuning: MoCap Online demo " + (MoveTuning.I.tryMocapDemo ? "on" : "off") + ", making the soldier again");
+            MakeAndOpen();
+        };
+    }
+
     [MenuItem("Trial/1. Make the game and open the bunker", priority = 1)]
     static void MakeAndOpen()
     {
+        if (StopPlayingFirst(MakeAndOpen)) return;
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
         PlayerSetup();
         Generate();
         EditorSceneManager.OpenScene(BunkerScene.ScenePath);
         Debug.Log("[Trial] ready: press Play (the triangle at the top) to try it");
+        if (playAfter)
+        {
+            playAfter = false;
+            EditorApplication.EnterPlaymode();
+        }
     }
 
     [MenuItem("Trial/2. Build and run on my Android phone", priority = 2)]
     static void BuildAndroid()
     {
+        if (StopPlayingFirst(BuildAndroid)) return;
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
         if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android &&
             !EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android))

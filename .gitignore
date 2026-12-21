@@ -22,3 +22,6 @@
 # a second copy of one Mixamo file, made by the build (MixamoRig)
 /Assets/Art/MixamoRig/
 /Assets/Art/MixamoRig.meta
+# MoCap Online moves (trial or bought): licensed files, never kept in this public repo
+/Assets/Art/AnimsMCO/
+/Assets/Art/AnimsMCO.meta

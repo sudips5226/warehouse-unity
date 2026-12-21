@@ -29,6 +29,39 @@ public class MoveTuning : ScriptableObject
     [Tooltip("How far the eyes and the camera move sideways (metres)")]
     [Range(0, 1)] public float peekShift = 0.42f;
 
+    [Header("Speeds (m/s). The moves' own: walk 1.64, run 4.27, sprint 5.48, crouch 1.61, crawl 0.22. More than ~15% over looks cartoonish")]
+    [Tooltip("The moves play faster to match, so the feet stay planted: a quicker step, not a longer one")]
+    [Range(1f, 2.5f)] public float walkSpeed = 1.65f;
+    [Range(3f, 6f)] public float runSpeed = 4.5f;
+    [Range(4.5f, 7.5f)] public float sprintSpeed = 6.0f;
+    [Range(1f, 3.5f)] public float crouchSpeed = 1.61f;
+    [Tooltip("Crawling forward (backward goes about twice this, like the move)")]
+    [Range(0.2f, 1.2f)] public float proneSpeed = 0.25f;
+
+    [Header("Trial: MoCap Online demo moves (Assets/Art/AnimsMCO)")]
+    [Tooltip("Running out of a fight uses MoCap Online's demo walk, jog and idle instead of Mixamo's. Ticking or unticking it stops the game, rebuilds the soldier and plays again by itself.")]
+    public bool tryMocapDemo = false;
+
+#if UNITY_EDITOR
+    /// Set by the Editor (TrialBuild): rebuilds the soldier, since the moves are built into it.
+    public static System.Action MocapSwitched;
+    [System.NonSerialized] bool mocapSeen, lastMocap;
+
+    void OnValidate()
+    {
+        if (!mocapSeen) { mocapSeen = true; lastMocap = tryMocapDemo; return; }
+        if (lastMocap == tryMocapDemo) return;
+        lastMocap = tryMocapDemo;
+        MocapSwitched?.Invoke();
+    }
+#endif
+
+    [Header("Weight (PUBG is snappy)")]
+    [Tooltip("Seconds from standing to a full run")]
+    [Range(0.05f, 1f)] public float speedUpTime = 0.25f;
+    [Tooltip("Seconds from a full run to a stop")]
+    [Range(0.05f, 1f)] public float stopTime = 0.2f;
+
     [Header("Stride speed (1 = steps match the ground exactly; higher = quicker steps)")]
     [Range(0.6f, 1.6f)] public float walkStride = 1f;
     [Range(0.6f, 1.6f)] public float runStride = 1f;
@@ -47,6 +80,28 @@ public class MoveTuning : ScriptableObject
     [Range(0, 1)] public float elbowPull = 0.6f;
     [Tooltip("How quickly the head and rifle turn to look ahead when you run free (per second)")]
     [Range(0.5f, 12f)] public float headTurnSpeed = 4f;
+
+    [Header("Turning on the spot (standing still)")]
+    [Tooltip("In a fight or aiming: how far the aim can swing past the body (the chest twists) before the feet step round (degrees)")]
+    [Range(15, 90)] public float turnStart = 50f;
+    [Tooltip("Out of a fight: the same, so looking around doesn't make the soldier shuffle (degrees)")]
+    [Range(15, 120)] public float turnStartRelaxed = 80f;
+    [Tooltip("Crouched: the same (degrees)")]
+    [Range(15, 90)] public float crouchTurnStart = 45f;
+    [Tooltip("Fast swipes: the body is dragged round so the rifle never points more than this far off it (degrees)")]
+    [Range(30, 120)] public float turnMax = 90f;
+    [Tooltip("In a fight: once the aim has stayed put this long, the body steps round to line up behind the rifle (seconds)")]
+    [Range(0.2f, 3f)] public float settleAfter = 0.6f;
+    [Tooltip("...if the aim is at least this far off the body (degrees)")]
+    [Range(5, 60)] public float settleAngle = 20f;
+    [Tooltip("How fast the turn plays (1 = the move's own speed)")]
+    [Range(0.6f, 3f)] public float turnSpeed = 1.8f;
+
+    [Header("Leaning while running (out of a fight)")]
+    [Tooltip("Most the whole body leans into a turn (degrees; 0 = off)")]
+    [Range(0, 20)] public float runBank = 8f;
+    [Tooltip("Most the body leans forward when speeding up and back when stopping (degrees; 0 = off)")]
+    [Range(0, 15)] public float accelLean = 5f;
 
     [Header("Camera (PUBG style)")]
     [Range(0.8f, 4f)] public float cameraDistance = 1.6f;

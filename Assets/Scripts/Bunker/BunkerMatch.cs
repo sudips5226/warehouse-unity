@@ -17,7 +17,8 @@ namespace Bunker
         public BunkerWorld world;
         public MazeLayout layout;
 
-        public const float PreviewSeconds = 10f, MatchSeconds = 600f, FloodStart = 240f, HalfFlooded = 480f;
+        public const float PreviewSeconds = 0f,   // the big map at the start: off (Sudip, Dec 22); the corner map stays all match
+            MatchSeconds = 600f, FloodStart = 240f, HalfFlooded = 480f;
         public static readonly Color[] SquadColors =
         {
             new Color(0.82f, 0.9f, 1.0f), new Color(1.0f, 0.86f, 0.72f), new Color(0.8f, 1.0f, 0.8f), new Color(0.95f, 0.82f, 1.0f),
@@ -163,6 +164,13 @@ namespace Bunker
             phase = Phase.Preview;
             PreviewLeft = PreviewSeconds;
             MatchTime = 0f;
+            if (PreviewSeconds <= 0f)
+            {
+                // no big map first: straight into the match
+                phase = Phase.Playing;
+                Show("GO! FIND THE KEY. GET OUT.", 2.5f);
+                Log("match started");
+            }
         }
 
         void PickLeader(int s)
