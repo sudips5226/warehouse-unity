@@ -59,6 +59,10 @@ public class MoveTuning : ScriptableObject
     [Header("Feet")]
     [Tooltip("1 = feet stand on the real ground (steps too) and stay where they land, the hips dip so the legs reach; 0 = the moves' own feet, to compare")]
     [Range(0, 1)] public float footPlanting = 1f;
+    [Tooltip("How far the hips sink when the soldier takes a hard start or stop (m): the legs taking the body's weight")]
+    [Range(0, 0.08f)] public float weightDip = 0.03f;
+    [Tooltip("Standing still, a foot left this far from where the stance wants it steps over to it (m); 0 = never")]
+    [Range(0, 0.4f)] public float settleStep = 0.12f;
 
     [Header("Weight (PUBG is snappy)")]
     [Tooltip("Seconds from standing to a full run")]

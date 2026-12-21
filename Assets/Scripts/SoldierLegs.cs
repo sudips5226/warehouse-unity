@@ -26,6 +26,7 @@ public class SoldierLegs
     const float HighestStair = 1.0f;   // a stair's step top can be this far over it (the capsule rides a ramp under the steps, and a foot reaches ahead up a steep stair)
     const float Reach = 0.985f;        // how straight a leg may get (share of thigh + shin)
     const float MaxHeelLift = 40f;     // how far a stretched foot may rise onto its toes (degrees)
+    const float StepTime = 0.3f, StepLift = 0.06f;   // a settling step, standing: how long it takes (s) and how high the foot goes (m)
 
     sealed class Leg
     {
@@ -50,6 +51,9 @@ public class SoldierLegs
         int riserSide;                 // the way it was last moved for a step edge: 1 back, -1 forward, 0 none
         bool waitLift;                 // let go because the leg couldn't reach: not held again until the move lifts it
         float late;                    // 0..1 how far behind the body it is (about to push off), last frame
+        public bool stepping;          // standing, a held foot steps over to where the stance wants it (instead of sliding)
+        Vector3 stepFrom;              // ...from this offset from the move's foot
+        float stepP, offT;             // ...how far through the step (0..1); how long it has been left out of place (s)
         float groundY, groundVel;
         bool haveGround;
 
@@ -67,7 +71,7 @@ public class SoldierLegs
         public void Reset()
         {
             planted = false; plant = 0f; havePrev = false; hold = Vector3.zero; yawFix = 0f; riser = 0f; riserSide = 0;
-            waitLift = false; late = 0f;
+            waitLift = false; late = 0f; stepping = false; stepP = 0f; offT = 0f;
             haveGround = false; pivot = 0.5f; support = 0f; stretched = false;
         }
 
@@ -118,11 +122,18 @@ public class SoldierLegs
                 // a foot about to push off that the leg can't reach even on its toes lets go (one in front waits for
                 // the hips to come down to it)
                 bool tooFar = stretched && late > 0.2f;
-                if (!canPlant || soleH > liftAbove || shift.magnitude > MaxHold || slide > 4f || tooFar)
+                // standing still with the foot well away from where the stance wants it: it steps over (one foot at a time)
+                offT = still && legs.SettleDist > 0f && shift.magnitude > legs.SettleDist ? offT + dt : 0f;
+                bool settle = offT > 0.25f && legs.MayStep(this);
+                if (!canPlant || soleH > liftAbove || shift.magnitude > MaxHold || slide > 4f || tooFar || settle)
                 {
                     planted = false;
                     released = true;
                     waitLift |= tooFar;
+                    hold = shift;
+                    offT = 0f;
+                    // slow or still, a foot that has to go somewhere is lifted and put down there, not slid
+                    if (canPlant && !tooFar && bodySpeed < 0.5f && (settle || shift.magnitude > MaxHold)) { stepping = true; stepP = 0f; stepFrom = shift; }
                 }
                 else
                 {
@@ -137,14 +148,21 @@ public class SoldierLegs
             float slideMax = Mathf.Max(0.5f, 0.6f * bodySpeed);
             if (waitLift && (soleH > liftAbove || slide > 1.5f * slideMax || still)) waitLift = false;
             bool landing = false;
-            if (!planted && !released && !waitLift && canPlant && soleH < plantBelow && slide < slideMax)
+            if (!planted && !released && !waitLift && !stepping && canPlant && soleH < plantBelow && slide < slideMax)
             {
                 planted = landing = true;
                 lockC = c + hold;              // held where it shows now (with any catching up still left)
                 lockYaw = yawNow + yawFix;
             }
             stretched = false;
-            if (!planted)
+            if (stepping)
+            {
+                stepP += dt / StepTime;
+                hold = stepFrom * (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(stepP)));
+                yawFix = Mathf.Lerp(yawFix, 0f, dt > 0f ? 1f - Mathf.Exp(-dt / 0.1f) : 0f);
+                if (stepP >= 1f || !canPlant) { stepping = false; hold = Vector3.zero; }
+            }
+            else if (!planted)
             {
                 // lifted: catch up with the move during the swing
                 float k = dt > 0f ? 1f - Mathf.Exp(-dt / 0.07f) : 0f;
@@ -220,6 +238,7 @@ public class SoldierLegs
             else groundY = Mathf.SmoothDamp(groundY, gAhead, ref groundVel, gAhead > groundY ? 0.02f : 0.06f, Mathf.Infinity, dt);
             // swinging: as high over the real ground as the move has it over its own (only while on the ground)
             float swing = Mathf.Max((groundY - ownGround) * groundedW, clear + 0.005f);
+            if (stepping) swing += StepLift * Mathf.Sin(Mathf.PI * Mathf.Clamp01(stepP));
             float dy = Mathf.Lerp(swing, onGround, plant);
             target = at0 - footDir * riser + yq * (ankle - c) + Vector3.up * dy;
             targetRot = yq * rot;
@@ -257,6 +276,16 @@ public class SoldierLegs
     public float Pelvis => pelvis;
     public float Weight => weight;
     public float Stride => warp;
+    /// How far the hips sink for the body's weight (a hard start or stop), m; set by the soldier each frame.
+    public float Dip;
+    /// Standing still, a held foot this far (m) from where the stance wants it steps over; 0 = never.
+    public float SettleDist = 0.12f;
+
+    bool MayStep(Leg g)
+    {
+        var other = legs[0] == g ? legs[1] : legs[0];
+        return other.planted && !other.stepping;
+    }
     public bool Planted(int side) => legs != null && legs[side].planted;
     public float Slide(int side) => legs != null ? legs[side].slide : 0f;
 
@@ -391,7 +420,7 @@ public class SoldierLegs
             float need = ReachNeed(g);
             wantPelvis = Mathf.Min(wantPelvis, Mathf.Lerp(baseOff, Mathf.Min(baseOff, need), g.support));
         }
-        wantPelvis = Mathf.Clamp(wantPelvis, -MaxDrop, MaxRise) * weight * groundedW;
+        wantPelvis = Mathf.Clamp(wantPelvis - Dip, -MaxDrop, MaxRise) * weight * groundedW;
         if (dt > 0f) pelvis = Mathf.SmoothDamp(pelvis, wantPelvis, ref pelvisVel, wantPelvis < pelvis ? 0.04f : 0.08f, Mathf.Infinity, dt);
         else pelvis = wantPelvis;
         hips.position += Vector3.up * pelvis;

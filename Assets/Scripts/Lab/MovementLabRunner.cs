@@ -19,6 +19,8 @@ public class LabCase
     public float[] shots;                      // picture times; null = spread over the case
     public float yaw0;                         // the way the soldier (and the camera) faces at the start, degrees
     public LabCase Ev(float t, string kind, float yaw = 0f) { events.Add((t, kind, yaw)); return this; }
+    public LabCase Shots(float from, float every) { shots = new float[8]; for (int i = 0; i < 8; i++) shots[i] = from + every * i; return this; }
+    public LabCase ShotsAt(params float[] t) { shots = t; return this; }
 }
 
 /// The movement lab (Editor only; started by MovementLab in Assets/Editor, headless or from the Trial menu).
@@ -225,6 +227,25 @@ public class MovementLabRunner : MonoBehaviour
         {
             if (t >= 0.6f && t < 3.6f) { s.moveInput = Vector2.up; s.wantSprint = true; }
         }).Ev(0.6f, "start").Ev(3.6f, "stop");
+        // starts and stops up close: the pictures cover the first steps, then the stop
+        Add("run_start", "run from still (Shift+W): pictures every 0.08 s from the start", 2.2f, (s, t) =>
+        {
+            if (t >= 0.6f) s.moveInput = Vector2.up;
+        }).Ev(0.6f, "start").Shots(0.6f, 0.08f);
+        Add("run_stop", "run, then let go: pictures every 0.12 s from letting go", 3.8f, (s, t) =>
+        {
+            if (t >= 0.6f && t < 2.6f) s.moveInput = Vector2.up;
+        }).Ev(0.6f, "start").Ev(2.6f, "stop").Shots(2.6f, 0.12f);
+        Add("walk_start_stop", "walk from still and stop (W): 4 pictures of the start, 4 of the stop", 4.2f, (s, t) =>
+        {
+            if (t >= 0.6f && t < 2.6f) { s.moveInput = Vector2.up; s.wantWalk = true; }
+        }).Ev(0.6f, "start").Ev(2.6f, "stop").ShotsAt(0.6f, 0.75f, 0.9f, 1.05f, 2.6f, 2.85f, 3.1f, 3.35f);
+        Add("fight_start_stop", "in a fight: strafe right from still, stop, then back: 4 pictures of each", 4.6f, (s, t) =>
+        {
+            s.StayInFight(0.3f);
+            if (t >= 0.6f && t < 2.0f) s.moveInput = Vector2.right;
+            else if (t >= 2.8f && t < 3.8f) s.moveInput = Vector2.down;
+        }).Ev(0.6f, "start").Ev(2.0f, "stop").ShotsAt(0.6f, 0.75f, 2.0f, 2.15f, 2.3f, 2.8f, 2.95f, 3.8f);
         Add("run_turn90", "run forward, then turn right 90 degrees, then stop", 5f, (s, t) =>
         {
             if (t >= 0.6f && t < 2.2f) s.moveInput = Vector2.up;

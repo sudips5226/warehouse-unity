@@ -181,6 +181,8 @@ public class Soldier : MonoBehaviour
     // leaning while running out of a fight: into turns, forward when speeding up, back when stopping
     float bank, tiltFwd, lastBodyYaw;
     Vector3 lastVelocity;
+    float weightDip;              // how far the hips sink as the body takes a start or a stop (m)
+    static readonly int StandingS = Animator.StringToHash("Standing"), FreeRunS = Animator.StringToHash("Free run"), CrouchingS = Animator.StringToHash("Crouching");
     Transform hips;
 
     // the legs: feet on the real ground, held where they land, hips down or up to reach (SoldierLegs)
@@ -280,7 +282,11 @@ public class Soldier : MonoBehaviour
         // weight: the Move tuning sliders say how long it takes to get up to a run and to stop from one
         float accel = !cc.isGrounded ? 3f : target.sqrMagnitude > velocity.sqrMagnitude
             ? T.runSpeed / Mathf.Max(0.05f, T.speedUpTime) : T.runSpeed / Mathf.Max(0.05f, T.stopTime);
+        bool wasStill = velocity.sqrMagnitude < 0.0025f;
         velocity = Vector3.MoveTowards(velocity, target, accel * dt);
+        // the first step from standing: the walk or run starts where the foot ahead holds the ground and the one
+        // behind pushes off (the blends start their moves with the left foot leading: 0, or the right: 0.5)
+        if (wasStill && velocity.sqrMagnitude >= 0.0025f && cc.isGrounded && !Prone && turnT < 0f && dt > 0f) FirstStep(target);
 
         // facing. Standing still: the chest twists after the aim and the feet step round past a limit (turning
         // on the spot). Moving: in a fight the body faces the aim; otherwise it turns to run the way it's going.
@@ -438,6 +444,10 @@ public class Soldier : MonoBehaviour
         float speed = velocity.magnitude;
         float wantBank = 0f, wantTilt = 0f;
         bool free = !(InCombat || wantAim || Crouched || Prone) && cc.isGrounded && turnT < 0f;
+        // weight: a hard start or stop sinks the hips a little (the legs take the body's push), then they come back
+        float push = cc.isGrounded && !Prone ? Mathf.Clamp01(Mathf.Abs(Vector3.Dot(accel, speed > 0.2f ? velocity / speed : (accel.sqrMagnitude > 1e-4f ? accel.normalized : Vector3.zero))) / 20f) : 0f;
+        float wantDip = push * T.weightDip;
+        weightDip = Mathf.Lerp(weightDip, wantDip, 1f - Mathf.Exp(-(wantDip > weightDip ? 14f : 5f) * dt));
         if (free)
         {
             // sideways push of the turn (m/s2); a runner leans about half as far as the physics would say
@@ -782,6 +792,8 @@ public class Soldier : MonoBehaviour
         {
             // feet on the real ground and held where they land; the hips (and the rifle with them) go down or up to reach
             bool stand = velocity.sqrMagnitude < 0.09f && turnT < 0f;
+            legs.Dip = weightDip;
+            legs.SettleDist = T.settleStep;
             float lift = legs.Prepare(dt, LegsWanted, cc.isGrounded, stand, velocity, Crouched ? 1 : 0, strideWarp);
             if (lift != 0f) gun.position += Vector3.up * lift;
         }
@@ -825,6 +837,17 @@ public class Soldier : MonoBehaviour
         hips.SetPositionAndRotation(pivot + r * (hips.position - pivot), r * hips.rotation);
         Matrix4x4 moved = carrier.localToWorldMatrix * before.inverse;
         gun.SetPositionAndRotation(moved.MultiplyPoint3x4(gun.position), moved.rotation * gun.rotation);
+    }
+
+    void FirstStep(Vector3 towards)
+    {
+        var lf = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+        var rf = anim.GetBoneTransform(HumanBodyBones.RightFoot);
+        if (lf == null || rf == null || anim.IsInTransition(0) || towards.sqrMagnitude < 1e-4f) return;
+        var st = anim.GetCurrentAnimatorStateInfo(0);
+        if (st.shortNameHash != StandingS && st.shortNameHash != FreeRunS && st.shortNameHash != CrouchingS) return;
+        float lead = Vector3.Dot(lf.position - rf.position, towards.normalized);
+        anim.CrossFade(st.shortNameHash, 0.1f / Mathf.Max(0.1f, st.length), 0, lead >= 0f ? 0f : 0.5f);
     }
 
     float CrouchLeanFor(float speed) => (Crouched && !Prone && !Dead) ? (speed > 0.4f ? T.crouchLeanMoving : T.crouchLeanStill) : 0f;
