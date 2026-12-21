@@ -82,6 +82,7 @@ public class MovementLabRunner : MonoBehaviour
         public bool grounded, crouch, prone;
         public Vector3 hips;
         public Vector3 lKnee, lAnkle, lHeel, lBall, rKnee, rAnkle, rHeel, rBall;
+        public Vector3 lThigh, rThigh;        // where the legs leave the hips (the hips' own left-right line)
         public float lClear, rClear;          // lowest point of each foot (mesh) above the ground under it, m
         public int state;
         public float normTime, clipLen, clipWeight;
@@ -130,7 +131,7 @@ public class MovementLabRunner : MonoBehaviour
         report.AppendLine($"Movement lab, {DateTime.Now:yyyy-MM-dd HH:mm}, {cases.Count} cases, 60 frames a second");
         var T = MoveTuning.I;
         report.AppendLine($"tuning: walk {T.walkSpeed} run {T.runSpeed} sprint {T.sprintSpeed} crouch {T.crouchSpeed} crawl {T.proneSpeed} m/s; strides walk {T.walkStride} run {T.runStride} sprint {T.sprintStride} crouch {T.crouchStride} prone {T.proneStride}; speed-up {T.speedUpTime}s stop {T.stopTime}s");
-        summary.AppendLine("case,slip_mean_cm,slip_max_cm,slip_rate_cms,stance_clear_cm,float_pct,pen_pct,swing_pen_pct,clip_pct,min_gap_cm,cross_pct,rate_p10,rate_mean,rate_p90,fast_pct,slow_pct,events");
+        summary.AppendLine("case,slip_mean_cm,slip_max_cm,slip_rate_cms,stance_clear_cm,float_pct,pen_pct,swing_pen_pct,clip_pct,min_gap_cm,cross_pct,rate_p10,rate_mean,rate_p90,fast_pct,slow_pct,drag_cms,events");
         NextCase();
     }
 
@@ -268,13 +269,13 @@ public class MovementLabRunner : MonoBehaviour
             s.StayInFight(0.3f);
             if (t >= 0.6f && t < 2.2f) s.moveInput = Vector2.right;
             else if (t >= 2.2f && t < 3.8f) s.moveInput = Vector2.left;
-        }).Ev(0.6f, "start", 90f).Ev(2.2f, "turn", -90f).Ev(3.8f, "stop");
+        }).Ev(0.6f, "start", 90f).Ev(2.2f, "turn", -90f).Ev(3.8f, "stop").ShotsAt(1.3f, 1.42f, 1.54f, 2.2f, 2.32f, 2.44f, 2.56f, 3.2f);
         Add("fight_fwd_back", "in a fight: run forward, then backpedal (180 reversal), then stop", 5f, (s, t) =>
         {
             s.StayInFight(0.3f);
             if (t >= 0.6f && t < 2.0f) s.moveInput = Vector2.up;
             else if (t >= 2.0f && t < 3.6f) s.moveInput = Vector2.down;
-        }).Ev(0.6f, "start").Ev(2.0f, "turn", 180f).Ev(3.6f, "stop");
+        }).Ev(0.6f, "start").Ev(2.0f, "turn", 180f).Ev(3.6f, "stop").ShotsAt(1.7f, 2.0f, 2.1f, 2.2f, 2.3f, 2.4f, 2.5f, 3.1f);
         Add("fight_8way", "in a fight: run in all 8 directions, 0.8 s each, facing the same way", 8f, (s, t) =>
         {
             s.StayInFight(0.3f);
@@ -283,6 +284,12 @@ public class MovementLabRunner : MonoBehaviour
           .Ev(4.6f, "turn", 225f).Ev(5.4f, "turn", 270f).Ev(6.2f, "turn", 315f).Ev(7f, "stop");
 
         // ---- aiming (walk speed, 8-way) ----
+        Add("fight_sweep", "in a fight: run with the stick turning slowly all the way round (every angle between the 8 moves), facing the same way", 7.6f, (s, t) =>
+        {
+            s.StayInFight(0.3f);
+            if (t >= 0.6f && t < 6.6f) s.moveInput = Stick(60f * (t - 0.6f) + 10f);
+        }).Ev(0.6f, "start").Ev(6.6f, "stop").Shots(1.2f, 0.6f);
+
         Add("aim_circle", "aiming: strafe right round a point 3 m ahead (circle strafe)", 7.5f, (s, t) =>
         {
             s.wantAim = true;
@@ -483,6 +490,7 @@ public class MovementLabRunner : MonoBehaviour
             t = t, pos = s.transform.position, vel = s.Velocity, bodyYaw = s.transform.eulerAngles.y, aimYaw = s.aimYaw,
             grounded = s.GetComponent<CharacterController>().isGrounded, crouch = s.Crouched, prone = s.Prone,
             hips = B(HumanBodyBones.Hips).position,
+            lThigh = B(HumanBodyBones.LeftUpperLeg).position, rThigh = B(HumanBodyBones.RightUpperLeg).position,
             lKnee = B(HumanBodyBones.LeftLowerLeg).position, lAnkle = B(HumanBodyBones.LeftFoot).position,
             rKnee = B(HumanBodyBones.RightLowerLeg).position, rAnkle = B(HumanBodyBones.RightFoot).position,
             animSpeed = a.speed,
@@ -673,11 +681,36 @@ public class MovementLabRunner : MonoBehaviour
                                   Mathf.Min(SegDist(f.lKnee, f.lAnkle, f.rHeel, f.rBall), SegDist(f.lHeel, f.lBall, f.rKnee, f.rAnkle)));
             minGap = Mathf.Min(minGap, gap);
             if (gap < 0.06f) clipN++;
-            Vector3 right = Quaternion.Euler(0, f.bodyYaw, 0) * Vector3.right;
-            if (Vector3.Dot(f.lAnkle - f.rAnkle, right) > 0.02f) crossN++;
+            // crossed over: the left foot on the right of the right one, as the hips see it (the hips may be turned
+            // away from where the chest faces)
+            Vector3 right = Vector3.ProjectOnPlane(f.rThigh - f.lThigh, Vector3.up);
+            if (right.sqrMagnitude < 1e-6f) right = Quaternion.Euler(0, f.bodyYaw, 0) * Vector3.right;
+            if (Vector3.Dot(f.lAnkle - f.rAnkle, right.normalized) > 0.02f) crossN++;
         }
         float clipPct = moving > 0 ? 100f * clipN / moving : 0f;
         float crossPct = moving > 0 ? 100f * crossN / moving : 0f;
+
+        // feet dragged along the ground (skating, legs scissoring in a blend): how far the feet move while they touch
+        // the ground (lowest point under 1.5 cm), cm per second of the case
+        float drag = 0f, dragT = 0f;
+        for (int i = 1; i < n; i++)
+        {
+            var f = frames[i]; var g = frames[i - 1];
+            if (f.t < Warmup || f.prone || g.prone || !f.grounded) continue;
+            dragT += f.t - g.t;
+            for (int k = 0; k < 2; k++)
+            {
+                // the part of the sole on the ground (heel or ball) in this frame, and the same part a frame before:
+                // a foot rolling over its heel or ball keeps that point still, a dragged foot moves it
+                Vector3 heel = k == 0 ? f.lHeel : f.rHeel, ball = k == 0 ? f.lBall : f.rBall;
+                Vector3 heel0 = k == 0 ? g.lHeel : g.rHeel, ball0 = k == 0 ? g.lBall : g.rBall;
+                float hs = heel.y - GroundY(heel), bs = ball.y - GroundY(ball);
+                bool heelDown = hs <= bs;
+                Vector3 p = heelDown ? heel : ball, p0 = heelDown ? heel0 : ball0;
+                if (Mathf.Min(hs, bs) < 0.015f && p0.y - GroundY(p0) < 0.015f) drag += new Vector2(p.x - p0.x, p.z - p0.z).magnitude;
+            }
+        }
+        float dragRate = dragT > 0f ? drag * 100f / dragT : 0f;
 
         // how fast the main move plays compared with how it was recorded (1 = as recorded)
         var rates = new List<float>();
@@ -715,20 +748,21 @@ public class MovementLabRunner : MonoBehaviour
             sb.AppendLine($"    slide {w.slip * 100f:0.0} cm: {(w.foot == 0 ? "left" : "right")} foot, {frames[w.from].t:0.000}-{frames[w.to].t:0.000} s");
         sb.AppendLine($"  planted foot over the ground: {clearMean:0.0} cm on average; floating >3 cm {floatPct:0}% of the time, sunk >1.5 cm {penPct:0}%; swinging foot through the floor/steps {swingPenPct:0}%");
         if (minGap == float.MaxValue) minGap = float.NaN;
-        sb.AppendLine($"  legs: closest {minGap * 100f:0.0} cm, touching or through each other (<6 cm) {clipPct:0.0}% of frames, crossed over {crossPct:0}%");
+        sb.AppendLine($"  legs: closest {minGap * 100f:0.0} cm, touching or through each other (<6 cm) {clipPct:0.0}% of frames, crossed over {crossPct:0}%; feet dragged along the ground {dragRate:0.0} cm/s");
         sb.AppendLine(rates.Count == 0 ? "  move playback vs recorded: (no steady moving frames)"
             : $"  move playback vs recorded (1 = as recorded): mostly {rMin:0.00} to {rMax:0.00}, average {rMean:0.00}; too fast (>1.15) {fastPct:0}% of the time, slow-motion (<0.85) {slowPct:0}%");
         sb.AppendLine($"  timing: {ev}");
         report.Append(sb);
         summary.AppendLine(string.Join(",", cur.name, F(slipMean), F(slipMax), F(slipRate), F(clearMean), F(floatPct), F(penPct), F(swingPenPct),
-            F(clipPct), F(minGap * 100f), F(crossPct), F(rMin, "0.00"), F(rMean, "0.00"), F(rMax, "0.00"), F(fastPct), F(slowPct), "\"" + ev.ToString().Replace("\"", "'") + "\""));
+            F(clipPct), F(minGap * 100f), F(crossPct), F(rMin, "0.00"), F(rMean, "0.00"), F(rMax, "0.00"), F(fastPct), F(slowPct), F(dragRate), "\"" + ev.ToString().Replace("\"", "'") + "\""));
 
         // every frame, for a closer look
         var csv = new StringBuilder("t,x,y,z,speed,body_yaw,aim_yaw,grounded,state,clip,norm,anim_speed,l_planted,r_planted,l_clear,r_clear,gap,legs_low,legs_pelvis,l_held,r_held,stride,l_worst_along,r_worst_along,l_ankle_x,l_ankle_y,r_ankle_x,r_ankle_y,l_ankle_z,r_ankle_z\n");
         for (int i = 0; i < n; i++)
         {
             var f = frames[i];
-            float gap = Mathf.Min(SegDist(f.lKnee, f.lAnkle, f.rKnee, f.rAnkle), SegDist(f.lHeel, f.lBall, f.rHeel, f.rBall));
+            float gap = Mathf.Min(Mathf.Min(SegDist(f.lKnee, f.lAnkle, f.rKnee, f.rAnkle), SegDist(f.lHeel, f.lBall, f.rHeel, f.rBall)),
+                                  Mathf.Min(SegDist(f.lKnee, f.lAnkle, f.rHeel, f.rBall), SegDist(f.lHeel, f.lBall, f.rKnee, f.rAnkle)));
             csv.AppendLine(string.Join(",", F(f.t, "0.000"), F(f.pos.x, "0.000"), F(f.pos.y, "0.000"), F(f.pos.z, "0.000"),
                 F(new Vector2(f.vel.x, f.vel.z).magnitude, "0.00"), F(f.bodyYaw, "0.0"), F(f.aimYaw, "0.0"), f.grounded ? "1" : "0",
                 StateName(f.state), f.clip ?? "", F(f.normTime, "0.000"), F(f.animSpeed, "0.00"),

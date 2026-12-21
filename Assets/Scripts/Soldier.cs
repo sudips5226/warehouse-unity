@@ -182,6 +182,8 @@ public class Soldier : MonoBehaviour
     float bank, tiltFwd, lastBodyYaw;
     Vector3 lastVelocity;
     float weightDip;              // how far the hips sink as the body takes a start or a stop (m)
+    float hipYaw;                 // orientation warping: how far the hips and legs turn towards the way the body goes, facing the aim (degrees)
+    float legDir;                 // ...the one of the 8 moves (forward, forward right, ... every 45 degrees) the legs play
     static readonly int StandingS = Animator.StringToHash("Standing"), FreeRunS = Animator.StringToHash("Free run"), CrouchingS = Animator.StringToHash("Crouching");
     Transform hips;
 
@@ -307,6 +309,20 @@ public class Soldier : MonoBehaviour
         }
         transform.rotation = Quaternion.Euler(0, bodyYaw, 0);
 
+        // orientation warping: facing the aim, the legs play just one of the 8 moves (the nearest to the way the body
+        // goes) and the hips and legs turn the rest of the way (up to hipTurn), the spine turning back so the chest
+        // and rifle stay on the aim. Two moves blended half and half step out of time with each other (the legs
+        // scissor); one move turned a little steps cleanly. The move changes only 8 degrees past half way to the next.
+        float wantHip = 0f;
+        float moving = velocity.magnitude;
+        if ((InCombat || wantAim) && !Prone && cc.isGrounded && turnT < 0f && moving > 0.3f && T.hipTurn > 0.5f)
+        {
+            float a = Mathf.DeltaAngle(bodyYaw, Mathf.Atan2(velocity.x, velocity.z) * Mathf.Rad2Deg);
+            if (Mathf.Abs(Mathf.DeltaAngle(legDir, a)) > 22.5f + 8f) legDir = Mathf.Round(a / 45f) * 45f;
+            wantHip = Mathf.Clamp(Mathf.DeltaAngle(legDir, a), -T.hipTurn, T.hipTurn) * Mathf.InverseLerp(0.3f, 1.2f, moving);
+        }
+        hipYaw = dt > 0f ? Mathf.MoveTowardsAngle(hipYaw, wantHip, 150f * dt) : wantHip;
+
         // jumping and falling
         if (cc.isGrounded)
         {
@@ -372,7 +388,7 @@ public class Soldier : MonoBehaviour
         // ...but never past PlayMin..PlayMax of their own pace: in the 8-way blends a clamped pace just moves the
         // blend to the neighbouring moves' speeds; running free, the steps are lengthened or shortened instead
         gait = Mathf.Clamp(PaceFor(velocity.magnitude), PlayMin, PlayMax);
-        Vector3 local = Quaternion.Euler(0, -bodyYaw, 0) * velocity / gait;
+        Vector3 local = Quaternion.Euler(0, -(bodyYaw + hipYaw), 0) * velocity / gait;
         float warp = SetMoveParams(local, !(InCombat || wantAim || Crouched || Prone), dt);
         anim.SetFloat(GaitP, gait);
         anim.SetBool(CrouchP, Crouched);
@@ -787,6 +803,7 @@ public class Soldier : MonoBehaviour
             shoulderLocal = Vector3.Lerp(shoulderLocal, transform.InverseTransformPoint(rUpperArm.position), 0.5f);
         if (gun == null || rHand == null) return;
         PlaceGun();
+        ApplyHipTurn();
         bool legsOn = legs != null && legs.Ok && posedNow;
         if (legsOn)
         {
@@ -848,6 +865,19 @@ public class Soldier : MonoBehaviour
         if (st.shortNameHash != StandingS && st.shortNameHash != FreeRunS && st.shortNameHash != CrouchingS) return;
         float lead = Vector3.Dot(lf.position - rf.position, towards.normalized);
         anim.CrossFade(st.shortNameHash, 0.1f / Mathf.Max(0.1f, st.length), 0, lead >= 0f ? 0f : 0.5f);
+    }
+
+    /// Orientation warping: the hips (and with them the legs) turn by hipYaw about the vertical, and the spine
+    /// turns back as much, spread over its bones, so the chest, arms, head and rifle still face the aim.
+    void ApplyHipTurn()
+    {
+        if (Mathf.Abs(hipYaw) < 0.05f || hips == null || chestTop == null || Dead || !posedNow) return;
+        Matrix4x4 before = chestTop.localToWorldMatrix;
+        hips.rotation = Quaternion.AngleAxis(hipYaw, Vector3.up) * hips.rotation;
+        float each = -hipYaw / spineBones.Length;
+        foreach (var b in spineBones) b.rotation = Quaternion.AngleAxis(each, Vector3.up) * b.rotation;
+        Matrix4x4 moved = chestTop.localToWorldMatrix * before.inverse;
+        gun.SetPositionAndRotation(moved.MultiplyPoint3x4(gun.position), moved.rotation * gun.rotation);
     }
 
     float CrouchLeanFor(float speed) => (Crouched && !Prone && !Dead) ? (speed > 0.4f ? T.crouchLeanMoving : T.crouchLeanStill) : 0f;

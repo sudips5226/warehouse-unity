@@ -63,6 +63,8 @@ public class MoveTuning : ScriptableObject
     [Range(0, 0.08f)] public float weightDip = 0.03f;
     [Tooltip("Standing still, a foot left this far from where the stance wants it steps over to it (m); 0 = never")]
     [Range(0, 0.4f)] public float settleStep = 0.12f;
+    [Tooltip("In a fight, moving at an angle between the 8 moves: the legs play the nearest move and the hips turn the rest of the way (up to this, degrees) while the chest and rifle stay on the aim; 0 = blend two moves instead")]
+    [Range(0, 45)] public float hipTurn = 30f;
 
     [Header("Weight (PUBG is snappy)")]
     [Tooltip("Seconds from standing to a full run")]
