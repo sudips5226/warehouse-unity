@@ -73,6 +73,7 @@ namespace Bunker
             SoundBus.Clear();
             layout = new MazeLayout(seed);
             world = BunkerBuilder.Build(layout, kit, transform);
+            LightsOn();
             cellLight = new float[MazeLayout.Levels * MazeLayout.Size * MazeLayout.Size];
             foreach (var lamp in layout.lamps)
                 cellLight[lamp.cell.Index] = Mathf.Max(cellLight[lamp.cell.Index], lamp.kind == 1 ? 0.85f : lamp.kind == 2 ? 0.6f : 0.35f);
@@ -201,6 +202,27 @@ namespace Bunker
         // ------------------------------------------------------------------ queries for bots and the HUD
 
         public static int LevelOf(float y) => Mathf.Clamp(Mathf.FloorToInt((y + 1.2f) / MazeLayout.LevelHeight), 0, MazeLayout.Levels - 1);
+
+        /// Lights on everywhere (Sudip: darkness is boring and hard): an even light from all sides plus a soft
+        /// light from above with no shadows, so it reaches every room on every level. The lamps and the red
+        /// emergency lights still glow on top. Used by the game and by the build machine's pictures.
+        public static void LightsOn()
+        {
+            var sh = new SphericalHarmonicsL2();
+            sh.AddAmbientLight(new Color(0.5f, 0.51f, 0.5f));
+            RenderSettings.ambientMode = AmbientMode.Custom;
+            RenderSettings.ambientProbe = sh;
+            RenderSettings.ambientIntensity = 1f;
+            var go = GameObject.Find("Bunker fill light");
+            if (go == null) go = new GameObject("Bunker fill light");
+            var li = go.GetComponent<Light>();
+            if (li == null) li = go.AddComponent<Light>();
+            li.type = LightType.Directional;
+            li.color = new Color(1f, 0.97f, 0.9f);
+            li.intensity = 0.75f;
+            li.shadows = LightShadows.None;
+            go.transform.rotation = Quaternion.Euler(55f, 35f, 0f);
+        }
 
         public float LightAt(Vector3 p)
         {

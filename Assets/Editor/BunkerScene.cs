@@ -181,6 +181,7 @@ public static class BunkerScene
         RenderSettings.sun = null;
         Lightmapping.bakedGI = false;
         Lightmapping.realtimeGI = false;
+        BunkerMatch.LightsOn();      // the same light the game turns on
     }
 
     static void MakeCamera()
@@ -257,6 +258,7 @@ public static class BunkerScene
         if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) { Debug.Log("[Bunker] no graphics device, no pictures"); return; }
         Directory.CreateDirectory("Shots");
         EditorSceneManager.OpenScene(ScenePath);
+        BunkerMatch.LightsOn();
         var match = Object.FindAnyObjectByType<BunkerMatch>();
         var cam = Camera.main;
         var layout = new MazeLayout(20261221);
