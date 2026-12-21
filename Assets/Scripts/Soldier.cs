@@ -96,9 +96,26 @@ public class Soldier : MonoBehaviour
     }
     public bool Limping => !Dead && health < LimpBelow;
 
-    // speeds that match the Mixamo moves, so feet don't slide (measured from the clips)
-    public const float WalkSpeed = 1.77f, RunSpeed = 4.42f, SprintSpeed = 6.63f;
-    public const float CrouchSpeed = 1.88f, ProneForward = 0.22f, ProneBack = 0.41f;
+    // natural pace (Sudip, Dec 21): the speeds the Mixamo moves' own steps carry the soldier at, each move
+    // played at its normal speed (measured on our soldier by the build; before, the moves were sped up to
+    // walk 1.77, run 4.42, sprint 6.63 and crouch 1.88 m/s)
+    public const float WalkSpeed = 1.64f, RunSpeed = 4.27f, SprintSpeed = 5.48f;
+    public const float CrouchSpeed = 1.61f, ProneForward = 0.22f, ProneBack = 0.41f;
+    // facing the aim (in a fight, aiming or crouched), how fast each direction's steps go compared with going
+    // forward: forward, forward left, left, back left, back, back right, right, forward right (measured too)
+    static readonly float[] RunDirs = { 1f, 0.6f, 0.91f, 1f, 1f, 0.98f, 0.89f, 0.88f };
+    static readonly float[] WalkDirs = { 1f, 1f, 1f, 1f, 0.97f, 1f, 1f, 1f };
+    static readonly float[] CrouchDirs = { 1f, 0.63f, 0.85f, 0.6f, 0.64f, 1f, 0.67f, 1f };
+
+    /// The share of the forward speed this soldier's steps carry it in the stick's direction (natural pace).
+    static float DirFactor(float[] table, Vector2 move)
+    {
+        if (move.sqrMagnitude < 1e-4f) return 1f;
+        // 0 = forward, counting round to the left, in eighths
+        float a = Mathf.Repeat(Mathf.Atan2(-move.x, move.y) * Mathf.Rad2Deg, 360f) / 45f;
+        int i = Mathf.FloorToInt(a) % 8;
+        return Mathf.Lerp(table[i], table[(i + 1) % 8], a - Mathf.Floor(a));
+    }
     /// Running free, the arms swing at this share of the legs' pace (1 = in step with the legs).
     public const float ArmSwing = 0.67f;
     const float Gravity = 20f, JumpSpeed = 5.2f;
@@ -206,6 +223,9 @@ public class Soldier : MonoBehaviour
         else if (sprinting) top = SprintSpeed;
         else top = (stick < 0.55f || wantWalk) ? WalkSpeed : RunSpeed;
         if (wantAim && !Prone) top = Mathf.Min(top, Crouched ? CrouchSpeed : WalkSpeed);
+        // natural pace: facing the aim, sideways and backwards steps carry the soldier at their own speed
+        if (!Prone && (InCombat || wantAim || Crouched) && !sprinting)
+            top *= DirFactor(Crouched ? CrouchDirs : top > WalkSpeed + 0.1f ? RunDirs : WalkDirs, moveInput);
         // wading slows you; below 10% health you limp: a little slower, with an uneven stride
         top *= speedScale;
         if (Limping) top *= 0.8f * (0.8f + 0.2f * Mathf.Abs(Mathf.Sin(Time.time * 5.5f)));

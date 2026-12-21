@@ -395,11 +395,19 @@ public static class SoldierBuilder
         return clip;
     }
 
+    /// Natural pace (Sudip, Dec 21): every move plays at its own normal speed, and the soldier moves only as
+    /// fast as that move's steps carry it, so the steps look calm and the feet stay planted. Off, the moves
+    /// are sped up or slowed down to fit fixed game speeds (the older, faster look).
+    public const bool NaturalPace = true;
+
     static void Add2D(BlendTree t, string file, float x, float z)
     {
         var c = Clip(file);
         if (c == null) return;
-        t.AddChild(c, new Vector2(x, z));
+        var at = new Vector2(x, z);
+        // natural pace: the move sits in the blend at the speed its own feet travel
+        if (NaturalPace && at.magnitude > 0.1f && ground.TryGetValue(file, out var g) && g > 0.1f) at = at.normalized * g;
+        t.AddChild(c, at);
         Phase(t, file);
     }
 
@@ -411,12 +419,13 @@ public static class SoldierBuilder
         if (steps.TryGetValue(file, out var phase)) kids[k].cycleOffset = phase;
         // play the clip at the rate that makes its feet travel at the speed the game moves the soldier
         if (nominal < 0f) nominal = kids[k].position.magnitude;
-        if (nominal > 0.1f && ground.TryGetValue(file, out var g) && g > 0.1f)
+        if (NaturalPace) kids[k].timeScale = 1f;
+        else if (nominal > 0.1f && ground.TryGetValue(file, out var g) && g > 0.1f)
             kids[k].timeScale = Mathf.Clamp(nominal / g, 0.5f, 2.5f);
         t.children = kids;
     }
 
-    /// Walk at 1.77 m/s, run at 4.42, sprint at 6.63: the blend tree positions are those real speeds,
+    /// Natural pace: each move sits in the blend at the speed its own feet travel (walk about 1.6 m/s, run 4.3,
     /// so the Soldier's velocity picks the clip whose feet match the ground.
     static BlendTree Standing(AnimatorController ac)
     {
