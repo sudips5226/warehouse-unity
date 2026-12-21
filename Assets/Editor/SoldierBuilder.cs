@@ -683,6 +683,8 @@ public static class SoldierBuilder
         upDone.hasExitTime = true; upDone.exitTime = 0.85f; upDone.duration = 0.2f;
         T(stand, air, 0.12f, ("Grounded", false));
         T(crouch, air, 0.12f, ("Grounded", false));
+        // landing: out of a fight straight back into the run (not through the standing moves first)
+        T(air, free, 0.1f, ("Grounded", true), ("Combat", false), ("Crouch", false), ("Prone", false));
         T(air, stand, 0.1f, ("Grounded", true));
 
         // turning on the spot (standing still, the aim swung past the body): the feet step round while the

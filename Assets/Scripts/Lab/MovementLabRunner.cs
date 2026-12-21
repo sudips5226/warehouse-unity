@@ -342,13 +342,13 @@ public class MovementLabRunner : MonoBehaviour
         {
             if (t < 0.1f) jumped = false;
             if (t >= 0.8f && !jumped) { s.wantJump = true; jumped = true; }
-        }).Ev(0.8f, "jump");
+        }).Ev(0.8f, "jump").ShotsAt(0.8f, 0.95f, 1.1f, 1.25f, 1.35f, 1.42f, 1.5f, 1.65f);
         Add("jump_run", "run, jump while running, keep running, stop", 4.8f, (s, t) =>
         {
             if (t < 0.1f) jumped = false;
             if (t >= 0.6f && t < 3.8f) s.moveInput = Vector2.up;
             if (t >= 2.0f && !jumped) { s.wantJump = true; jumped = true; }
-        }).Ev(0.6f, "start").Ev(2.0f, "jump").Ev(3.8f, "stop");
+        }).Ev(0.6f, "start").Ev(2.0f, "jump").Ev(3.8f, "stop").ShotsAt(2.0f, 2.15f, 2.3f, 2.45f, 2.55f, 2.62f, 2.7f, 2.85f);
 
         // ---- lying down ----
         Add("crawl", "lie down, crawl forward, stop, crawl back, stop", 7.6f, (s, t) =>

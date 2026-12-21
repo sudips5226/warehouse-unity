@@ -67,6 +67,10 @@ public class MoveTuning : ScriptableObject
     [Range(0, 45)] public float hipTurn = 30f;
     [Tooltip("Turning on the spot: the fastest the turning steps may play compared with how they were recorded. 3 = they keep up with the body (feet stay put best); 1.12 = the move's own pace, but planted feet slide a little as the body turns ahead of them")]
     [Range(1.12f, 3)] public float turnStepCap = 3f;
+    [Tooltip("Landing from a jump or a drop: how far the knees give for each m/s of fall speed over 2 (m); 0 = land stiff")]
+    [Range(0, 0.04f)] public float landingDip = 0.02f;
+    [Tooltip("In the air: how far the body rises with the jump (1 = the hips stay at standing height and the legs tuck up under them; 0 = the jump move's own low, squatting body)")]
+    [Range(0, 1)] public float airHipsLift = 1f;
 
     [Header("Weight (PUBG is snappy)")]
     [Tooltip("Seconds from standing to a full run")]

@@ -182,6 +182,10 @@ public class Soldier : MonoBehaviour
     float bank, tiltFwd, lastBodyYaw;
     Vector3 lastVelocity;
     float weightDip;              // how far the hips sink as the body takes a start or a stop (m)
+    float landDip, landV;         // landing: how far the knees give (m), and how fast they are coming back
+    float hipsStand = -1f;        // how high the hips are over the feet standing or running (m), followed as the soldier moves
+    bool jumping;                 // took off and not yet landed
+    static readonly int InAirS = Animator.StringToHash("In the air");
     float hipYaw;                 // orientation warping: how far the hips and legs turn towards the way the body goes, facing the aim (degrees)
     float legDir;                 // ...the one of the 8 moves (forward, forward right, ... every 45 degrees) the legs play
     static readonly int StandingS = Animator.StringToHash("Standing"), FreeRunS = Animator.StringToHash("Free run"), CrouchingS = Animator.StringToHash("Crouching");
@@ -327,16 +331,21 @@ public class Soldier : MonoBehaviour
         if (cc.isGrounded)
         {
             vy = -2f;
+            jumping = false;
             if (wantJump && !Prone)
             {
                 if (Crouched) SetCrouch(false);
-                else vy = JumpSpeed;
+                else { vy = JumpSpeed; jumping = true; }
             }
         }
         else vy -= Gravity * dt;
         wantJump = false;
         bool wasGrounded = cc.isGrounded;
+        float fallSpeed = -vy;
         cc.Move((velocity + Vector3.up * vy) * dt);
+        // landing: the knees give with the fall (deeper the harder it lands), then push back up
+        if (!wasGrounded && cc.isGrounded && fallSpeed > 3f && !Prone)
+            landV = Mathf.Max(landV, 26f * Mathf.Min(0.16f, (fallSpeed - 2f) * T.landingDip));   // (peaks ~0.1 s later at about the given depth)
         // down stairs and slopes the capsule would leave the ground for a moment at every bump (the jump pose
         // flickered on): hold it onto ground that is within a step below
         if (wasGrounded && !cc.isGrounded && vy <= 0f && dt > 0f)
@@ -393,7 +402,9 @@ public class Soldier : MonoBehaviour
         anim.SetFloat(GaitP, gait);
         anim.SetBool(CrouchP, Crouched);
         anim.SetBool(ProneP, Prone);
-        anim.SetBool(GroundedP, cc.isGrounded || vy > -3f && vy < 0f);
+        // grounded for the moves: on the ground, or just bumping down a stair or a slope (not the top of a jump), or
+        // about to land (the legs reach for the ground over the last tenth of a second instead of after it)
+        anim.SetBool(GroundedP, cc.isGrounded || !jumping && vy > -3f && vy < 0f || LandingSoon());
         anim.speed = StrideFor(velocity.magnitude);
         // the stride sliders play the moves faster or slower than the ground needs: the steps get shorter or longer
         strideWarp = warp / Mathf.Max(0.1f, anim.speed);
@@ -466,6 +477,9 @@ public class Soldier : MonoBehaviour
         float push = cc.isGrounded && !Prone ? Mathf.Clamp01(Mathf.Abs(Vector3.Dot(accel, speed > 0.2f ? velocity / speed : (accel.sqrMagnitude > 1e-4f ? accel.normalized : Vector3.zero))) / 20f) : 0f;
         float wantDip = push * T.weightDip;
         weightDip = Mathf.Lerp(weightDip, wantDip, 1f - Mathf.Exp(-(wantDip > weightDip ? 14f : 5f) * dt));
+        // the landing give: the knees bend and spring back (about a third of a second, a touch of overshoot)
+        landV += (-landDip * 120f - landV * 18f) * dt;
+        landDip = Mathf.Max(-0.01f, landDip + landV * dt);
         if (free)
         {
             // sideways push of the turn (m/s2); a runner leans about half as far as the physics would say
@@ -806,12 +820,13 @@ public class Soldier : MonoBehaviour
         if (gun == null || rHand == null) return;
         PlaceGun();
         ApplyHipTurn();
+        AirLift();
         bool legsOn = legs != null && legs.Ok && posedNow;
         if (legsOn)
         {
             // feet on the real ground and held where they land; the hips (and the rifle with them) go down or up to reach
             bool stand = velocity.sqrMagnitude < 0.09f && turnT < 0f;
-            legs.Dip = weightDip;
+            legs.Dip = weightDip + landDip;
             legs.SettleDist = T.settleStep;
             float lift = legs.Prepare(dt, LegsWanted, cc.isGrounded, stand, velocity, Crouched ? 1 : 0, strideWarp);
             if (lift != 0f) gun.position += Vector3.up * lift;
@@ -880,6 +895,41 @@ public class Soldier : MonoBehaviour
         foreach (var b in spineBones) b.rotation = Quaternion.AngleAxis(each, Vector3.up) * b.rotation;
         Matrix4x4 moved = chestTop.localToWorldMatrix * before.inverse;
         gun.SetPositionAndRotation(moved.MultiplyPoint3x4(gun.position), moved.rotation * gun.rotation);
+    }
+
+    bool LandingSoon()
+    {
+        if (cc.isGrounded || vy > -0.5f) return false;
+        float r = cc.radius * 0.9f;
+        Vector3 o = transform.position + Vector3.up * (r + 0.05f);
+        return Physics.SphereCast(o, r, Vector3.down, out var hit, 0.05f - vy * 0.1f, ~0, QueryTriggerInteraction.Ignore)
+            && hit.normal.y > 0.5f && !(hit.collider is CharacterController);
+    }
+
+    /// In the air the jump move tucks the legs up under hips that sit half a metre lower than standing (the
+    /// move was made to rise by itself). Here the body rises with the jump instead: the hips stay at their
+    /// standing height over the soldier's feet line and the legs tuck up under them; the rifle comes along.
+    void AirLift()
+    {
+        if (hips == null || Dead || !posedNow || Prone) return;
+        float h = hips.position.y - transform.position.y;
+        var cur = anim.GetCurrentAnimatorStateInfo(0);
+        float air = cur.shortNameHash == InAirS ? 1f : 0f;
+        if (anim.IsInTransition(0))
+        {
+            float k = anim.GetAnimatorTransitionInfo(0).normalizedTime;
+            air = air * (1f - k) + (anim.GetNextAnimatorStateInfo(0).shortNameHash == InAirS ? k : 0f);
+        }
+        if (air <= 0f)
+        {
+            if (cc.isGrounded && !Crouched) hipsStand = hipsStand < 0f ? h : Mathf.Lerp(hipsStand, h, 1f - Mathf.Exp(-2f * Time.deltaTime));
+            return;
+        }
+        if (hipsStand < 0f) return;
+        float up = air * Mathf.Max(0f, hipsStand - h) * T.airHipsLift;
+        if (up <= 0f) return;
+        hips.position += Vector3.up * up;
+        gun.position += Vector3.up * up;
     }
 
     float CrouchLeanFor(float speed) => (Crouched && !Prone && !Dead) ? (speed > 0.4f ? T.crouchLeanMoving : T.crouchLeanStill) : 0f;
