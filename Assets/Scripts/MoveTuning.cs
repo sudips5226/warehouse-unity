@@ -71,6 +71,8 @@ public class MoveTuning : ScriptableObject
     [Range(0, 0.04f)] public float landingDip = 0.02f;
     [Tooltip("In the air: how far the body rises with the jump (1 = the hips stay at standing height and the legs tuck up under them; 0 = the jump move's own low, squatting body)")]
     [Range(0, 1)] public float airHipsLift = 1f;
+    [Tooltip("Lying down and still: how far the aim may swing off the body before the soldier turns round with the prone turn move (degrees)")]
+    [Range(5, 60)] public float proneTurnStart = 20f;
 
     [Header("Weight (PUBG is snappy)")]
     [Tooltip("Seconds from standing to a full run")]

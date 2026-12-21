@@ -22,7 +22,7 @@ public class ImportRules : AssetPostprocessor
     static readonly string[] OneShot = { "start", "stop", "to prone", "prone to", "turn", "firing", "reload" };
 
     // Bump this whenever the rules below change, so Unity imports the files again (also from a cached Library).
-    public override uint GetVersion() => 7;
+    public override uint GetVersion() => 8;
 
     void OnPreprocessModel()
     {
@@ -129,7 +129,7 @@ public class ImportRules : AssetPostprocessor
             // which the game ignores), so the hips keep facing ahead while the feet step round, and the
             // script turns the soldier over the same time (Soldier.TurnOnSpot). Baked in, the body would
             // swing 90 degrees and snap back when the move ends.
-            bool turnOnSpot = name.Contains("turn") && !name.StartsWith("prone");
+            bool turnOnSpot = name.Contains("turn");      // (lying down too: the prone turns)
             c.lockRootRotation = !turnOnSpot;
             c.keepOriginalOrientation = true;
             c.lockRootHeightY = true;

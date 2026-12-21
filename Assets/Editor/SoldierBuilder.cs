@@ -91,8 +91,12 @@ public static class SoldierBuilder
         s.groundLows = groundLows;
         s.turnClipLength = TurnLength("turn 90 left", "turn 90 right");
         s.crouchTurnClipLength = TurnLength("crouching turn 90 left", "crouching turn 90 right");
+        s.proneTurnClipLength = TurnLength("Prone Left Turn", "Prone Right Turn");
+        s.proneTurnAngle = TurnAngle("Prone Left Turn", "Prone Right Turn");
+        // (their files hold no body turn, only the arms and legs paddling: the Soldier turns the body, 90 degrees a move)
+        if (s.proneTurnClipLength > 0f && s.proneTurnAngle < 1f) s.proneTurnAngle = 90f;
         Debug.Log($"[Trial] turn on the spot: standing {s.turnClipLength:0.00}s, crouched {s.crouchTurnClipLength:0.00}s (0 = moves missing, the body just swings round)");
-        foreach (var n in new[] { "turn 90 left", "turn 90 right", "turn left", "turning right 45 degrees", "crouching turn 90 left", "crouching turn 90 right" })
+        foreach (var n in new[] { "turn 90 left", "turn 90 right", "turn left", "turning right 45 degrees", "crouching turn 90 left", "crouching turn 90 right", "Prone Left Turn", "Prone Right Turn" })
         {
             var c = Clip(n);
             // (the two 45 degree moves turn 0: their files hold no body turn, the hips stay still while the feet
@@ -715,6 +719,22 @@ public static class SoldierBuilder
             }
         }
 
+        // lying down, turning: the arms and legs paddle round while the Soldier turns the body over the same time
+        if (TurnLength("Prone Left Turn", "Prone Right Turn") > 0f)
+        {
+            for (int dir = -1; dir <= 1; dir += 2)
+            {
+                var turn = TurnState(sm, dir < 0 ? "Prone turn left" : "Prone turn right", Clip(dir < 0 ? "Prone Left Turn" : "Prone Right Turn"), new Vector3(800, dir < 0 ? 200 : 280));
+                var into = prone.AddTransition(turn);
+                into.hasExitTime = false;
+                into.duration = 0.15f;
+                into.AddCondition(AnimatorConditionMode.Equals, dir, "Turn");
+                into.AddCondition(AnimatorConditionMode.If, 0, "Prone");
+                TurnBack(turn, prone, dir);
+                T(turn, fromProne, 0.15f, ("Prone", false));
+            }
+        }
+
         // deaths, from any state
         string[] deaths = { "death from the front", "death from the back", "death from right", "death crouching headshot front" };
         for (int i = 0; i < deaths.Length; i++)
@@ -823,6 +843,13 @@ public static class SoldierBuilder
     {
         var l = Clip(left); var r = Clip(right);
         return l != null && r != null ? 0.5f * (l.length + r.length) : 0f;
+    }
+
+    /// How far a pair of turn moves turn the body, on average (degrees), or 0 if either is missing.
+    static float TurnAngle(string left, string right)
+    {
+        var l = Clip(left); var r = Clip(right);
+        return l != null && r != null ? 0.5f * (Mathf.Abs(l.averageAngularSpeed * l.length) + Mathf.Abs(r.averageAngularSpeed * r.length)) * Mathf.Rad2Deg : 0f;
     }
 
     static AnimatorState TurnState(AnimatorStateMachine sm, string name, AnimationClip clip, Vector3 at)

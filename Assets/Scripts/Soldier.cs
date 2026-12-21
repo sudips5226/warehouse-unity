@@ -14,6 +14,8 @@ public class Soldier : MonoBehaviour
     public Renderer[] bodyRenderers;
     public float turnClipLength;        // the turn-on-the-spot moves' length (s); 0 = no such moves, the body just swings round
     public float crouchTurnClipLength;
+    public float proneTurnClipLength;   // lying down: the turn moves' length (s) and how far they turn the body (degrees); 0 = none
+    public float proneTurnAngle;
     public float freeWalkClipSpeed, freeRunClipSpeed;   // running free: the walk and run moves' own speeds (m/s) if not Mixamo's (0 = Mixamo's)
     public Vector3[] soles;             // the soles under the heels and balls of the feet, measured by the builder (SoldierLegs)
     public AnimationClip[] groundClips; // ...and how low each move puts each foot on this soldier (x left, y right; m over the feet line)
@@ -299,8 +301,9 @@ public class Soldier : MonoBehaviour
         float aimRate = Mathf.Abs(Mathf.DeltaAngle(lastAimYaw, aimYaw)) / Mathf.Max(dt, 1e-4f);
         aimSteady = aimRate < 20f ? aimSteady + dt : 0f;
         lastAimYaw = aimYaw;
-        float turnLen = Crouched ? crouchTurnClipLength : turnClipLength;
-        bool still = cc.isGrounded && !Prone && Time.time >= proneSwitch && target.sqrMagnitude < 0.01f && velocity.sqrMagnitude < 0.09f;
+        float turnLen = Prone ? proneTurnClipLength : Crouched ? crouchTurnClipLength : turnClipLength;
+        bool still = cc.isGrounded && Time.time >= proneSwitch && target.sqrMagnitude < 0.01f && velocity.sqrMagnitude < 0.09f
+                     && (!Prone || proneTurnAngle > 1f);
         if (still && turnLen > 0f) TurnOnSpot(dt, turnLen);
         else
         {
@@ -423,7 +426,8 @@ public class Soldier : MonoBehaviour
     {
         bool fight = InCombat || wantAim;
         float off = Mathf.DeltaAngle(bodyYaw, aimYaw);
-        float start = Crouched ? T.crouchTurnStart : fight ? T.turnStart : T.turnStartRelaxed;
+        float start = Prone ? T.proneTurnStart : Crouched ? T.crouchTurnStart : fight ? T.turnStart : T.turnStartRelaxed;
+        float most = Prone ? T.proneTurnStart + 15f : T.turnMax;        // lying down the chest can't twist far: the body is dragged sooner
         turnCooldown -= dt;
         if (turnT < 0f && turnCooldown <= 0f)
         {
@@ -442,10 +446,10 @@ public class Soldier : MonoBehaviour
             if (turnT >= 1f) { turnT = -1f; turnCooldown = 0.15f; }
         }
         off = Mathf.DeltaAngle(bodyYaw, aimYaw);
-        if (Mathf.Abs(off) > T.turnMax)
+        if (Mathf.Abs(off) > most)
         {
             if (turnT < 0f) BeginTurn(off, clipLen);
-            bodyYaw = aimYaw - Mathf.Sign(off) * T.turnMax;
+            bodyYaw = aimYaw - Mathf.Sign(off) * most;
             dragged = true;
         }
         // the turning steps keep up with the body (quick turns play them fast); turnStepCap can hold them nearer the
@@ -457,8 +461,10 @@ public class Soldier : MonoBehaviour
     {
         turnFrom = bodyYaw;
         turnAmount = Mathf.Clamp(off, -120f, 120f);
-        // the moves turn 90 degrees; smaller turns take a little less time, bigger ones a little more
-        turnDur = clipLen * Mathf.Clamp(Mathf.Abs(turnAmount) / 90f, 0.6f, 1.2f) / Mathf.Max(0.1f, T.turnSpeed);
+        // the moves turn 90 degrees (lying down, their own angle); smaller turns take a little less time, bigger
+        // ones a little more. Lying down the turn plays at the move's own pace (a crawl round can't be hurried).
+        float moveAngle = Prone ? Mathf.Max(10f, proneTurnAngle) : 90f;
+        turnDur = clipLen * Mathf.Clamp(Mathf.Abs(turnAmount) / moveAngle, 0.6f, 1.2f) / (Prone ? 1f : Mathf.Max(0.1f, T.turnSpeed));
         turnT = 0f;
     }
 

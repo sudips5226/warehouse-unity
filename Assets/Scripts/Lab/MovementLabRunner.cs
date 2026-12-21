@@ -358,6 +358,13 @@ public class MovementLabRunner : MonoBehaviour
             else if (t >= 5.2f && t < 6.7f) s.moveInput = Vector2.down;
         }).Ev(1.6f, "start").Ev(4.6f, "stop").Ev(5.2f, "start", 180f).Ev(6.7f, "stop");
 
+        Add("prone_turn", "lie down, swing the view 90 right, then 60 left, then hold", 6.6f, (s, t) =>
+        {
+            if (!s.Prone && t < 0.2f) s.SetProne(true);
+            float y = t < 1.8f ? 0f : t < 2.1f ? Mathf.Lerp(0f, 90f, (t - 1.8f) / 0.3f) : t < 3.8f ? 90f : t < 4.0f ? Mathf.Lerp(90f, 30f, (t - 3.8f) / 0.2f) : 30f;
+            s.aimYaw = y;
+        }).Ev(1.8f, "swipe").Ev(3.8f, "swipe").ShotsAt(1.8f, 2.1f, 2.4f, 2.7f, 3.0f, 3.8f, 4.2f, 4.6f);
+
         // ---- the stair ----
         Add("stairs_walk_up", "walk up the stair", 7.6f, (s, t) =>
         {
